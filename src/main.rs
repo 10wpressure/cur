@@ -3,7 +3,7 @@ use catalog::{Catalog, Config};
 use serde_json::Value;
 use std::{
     env, fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::Command,
     thread,
     time::{SystemTime, UNIX_EPOCH},
@@ -12,7 +12,7 @@ use std::{
 const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur update";
 
 fn download(url: &str) -> Option<Value> {
-    let out = Command::new("/usr/bin/curl")
+    let out = Command::new("curl")
         .args([
             "-qfsS",
             "--compressed",
@@ -155,9 +155,26 @@ fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Result<St
     Ok(line)
 }
 
+fn xdg_dir(base: Option<PathBuf>, fallback: PathBuf) -> PathBuf {
+    base.filter(|p| p.is_absolute())
+        .unwrap_or(fallback)
+        .join("cur")
+}
+
 fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
-    let dir = home.join("Library/Caches/vorssaint-cur");
-    let config = Config::read(&home.join(".config/vorssaint-cur/config.toml"))?;
+    let config_dir = xdg_dir(
+        env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        home.join(".config"),
+    );
+    let dir = if cfg!(target_os = "macos") {
+        home.join("Library/Caches/cur")
+    } else {
+        xdg_dir(
+            env::var_os("XDG_CACHE_HOME").map(PathBuf::from),
+            home.join(".cache"),
+        )
+    };
+    let config = Config::read(&config_dir.join("config.toml"))?;
     let words: Vec<_> = input.split_whitespace().collect();
     let force = matches!(words.as_slice(), ["update"]);
     if !matches!(
@@ -184,6 +201,10 @@ fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
 
 fn main() {
     let input = env::args().skip(1).collect::<Vec<_>>().join(" ");
+    if matches!(input.as_str(), "-h" | "--help") {
+        println!("{USAGE}");
+        return;
+    }
     let Some(home) = env::home_dir() else {
         println!("Home directory unavailable");
         return;
@@ -205,6 +226,18 @@ fn main() {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn xdg_paths_require_an_absolute_base() {
+        let fallback = PathBuf::from("/home/me/.config");
+        for base in [None, Some("".into()), Some("relative".into())] {
+            assert_eq!(xdg_dir(base, fallback.clone()), fallback.join("cur"));
+        }
+        assert_eq!(
+            xdg_dir(Some("/custom".into()), fallback),
+            Path::new("/custom/cur")
+        );
+    }
 
     #[test]
     fn provider_quotes_are_usd_per_unit() {

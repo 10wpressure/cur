@@ -3,4 +3,4 @@ rust = "latest"
 
 [tasks.install]
 description = "Install cur, refresh the catalogs, and test a conversion"
-run = "make install"
+run = "./install.sh"
