@@ -2,8 +2,9 @@ use crate::{
     USAGE,
     catalog::Catalog,
     providers::Provider,
-    rates::{Asset, positive},
+    rates::{Asset, Quote, positive},
 };
+use serde::Serialize;
 use std::{path::Path, thread};
 
 fn number(n: f64, fiat: bool) -> String {
@@ -21,7 +22,24 @@ fn number(n: f64, fiat: bool) -> String {
         .to_owned()
 }
 
-pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Result<String, String> {
+#[derive(Serialize)]
+pub struct Conversion {
+    amount: f64,
+    from: String,
+    to: String,
+    result: f64,
+    from_quote: Option<Quote>,
+    to_quote: Option<Quote>,
+    #[serde(skip)]
+    pub text: String,
+}
+
+pub fn convert(
+    words: &[&str],
+    dir: &Path,
+    now: u64,
+    catalog: &Catalog,
+) -> Result<Conversion, String> {
     let &[raw, from, to] = words else {
         return Err(USAGE.into());
     };
@@ -37,7 +55,15 @@ pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Resul
     let (from, to) = (from.to_ascii_uppercase(), to.to_ascii_uppercase());
     let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
     if src == dst || amount == 0. {
-        return Ok(format!("{raw} {from} = {amount} {to}"));
+        return Ok(Conversion {
+            text: format!("{raw} {from} = {amount} {to}"),
+            amount,
+            from,
+            to,
+            result: amount,
+            from_quote: None,
+            to_quote: None,
+        });
     }
     let (a, b) = thread::scope(|s| {
         let first = s.spawn(|| src.quote(dir, now, &catalog.config));
@@ -46,9 +72,9 @@ pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Resul
     });
     let (a, b) = (a?, b?);
     let result = positive(amount * (a.usd_price / b.usd_price)).ok_or("Amount out of range")?;
-    let result = number(result, matches!(dst, Asset::Fiat(_)));
+    let rounded = number(result, matches!(dst, Asset::Fiat(_)));
 
-    let mut line = format!("{raw} {from} ≈ {result} {to}");
+    let mut line = format!("{raw} {from} ≈ {rounded} {to}");
     if [a, b]
         .iter()
         .any(|q| q.provider == Some(Provider::CoinGecko))
@@ -63,7 +89,15 @@ pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Resul
     {
         line.push_str(&format!(" · cached {} min ago", age / 60));
     }
-    Ok(line)
+    Ok(Conversion {
+        amount,
+        from,
+        to,
+        result,
+        from_quote: Some(a),
+        to_quote: Some(b),
+        text: line,
+    })
 }
 
 #[cfg(test)]
@@ -112,7 +146,7 @@ mod tests {
                 &catalog,
             )
         };
-        let run = |s| check(s).unwrap();
+        let run = |s| check(s).unwrap().text;
         assert_eq!(run("0.5 btc eur"), "0.5 BTC ≈ 31250 EUR");
         assert_eq!(run("500 usdt RUB"), "500 USDT ≈ 39600 RUB");
         assert_eq!(run("100 usd btc"), "100 USD ≈ 0.002 BTC");

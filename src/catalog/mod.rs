@@ -1,6 +1,7 @@
 mod source;
 
 use crate::{config::Config, rates::Asset};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -39,8 +40,8 @@ impl Catalog {
         })
     }
 
-    pub fn list(&self, search: Option<&str>) -> String {
-        let mut lines = Vec::new();
+    pub fn list(&self, search: Option<&str>) -> Listing<'_> {
+        let mut matches = Vec::new();
         for (symbol, ids) in &self.entries {
             let found = match search {
                 Some(q) => {
@@ -49,26 +50,80 @@ impl Catalog {
                 None => ids.len() > 1,
             };
             if found {
-                let mut line = format!("{symbol}: {}", ids.join(", "));
-                if let Some(id) = self.config.overrides.get(symbol) {
-                    line.push_str(&format!("  [override: {id}]"));
-                }
+                let row = Match {
+                    symbol,
+                    ids,
+                    override_id: self.config.overrides.get(symbol).map(String::as_str),
+                };
                 if search == Some(symbol) {
-                    lines.insert(0, line)
+                    matches.insert(0, row)
                 } else {
-                    lines.push(line)
+                    matches.push(row)
                 }
             }
         }
-        if let Some(q) = search
-            && let Some(target) = self.config.aliases.get(q)
-        {
-            let selected = match self.resolve(q) {
-                Ok(Asset::Coin(id)) => id.to_owned(),
-                Ok(Asset::Fiat(code)) => format!("fiat:{code}"),
-                Err(msg) => msg,
+        let alias = search.and_then(|q| {
+            let (symbol, target) = self.config.aliases.get_key_value(q)?;
+            let resolved = self.resolve(q).map(|asset| match asset {
+                Asset::Coin(id) => id.to_owned(),
+                Asset::Fiat(code) => format!("fiat:{code}"),
+            });
+            let (id, error) = match resolved {
+                Ok(id) => (Some(id), None),
+                Err(msg) => (None, Some(msg)),
             };
-            lines.insert(0, format!("{q} = {target}  [alias: {selected}]"));
+            Some(Alias {
+                symbol,
+                target,
+                id,
+                error,
+            })
+        });
+        Listing { matches, alias }
+    }
+}
+
+#[derive(Serialize)]
+struct Match<'a> {
+    symbol: &'a str,
+    ids: &'a [String],
+    override_id: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+struct Alias<'a> {
+    symbol: &'a str,
+    target: &'a str,
+    id: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Listing<'a> {
+    matches: Vec<Match<'a>>,
+    alias: Option<Alias<'a>>,
+}
+
+impl Listing<'_> {
+    pub fn text(&self) -> String {
+        let mut lines = Vec::new();
+        if let Some(alias) = &self.alias {
+            let selected = alias
+                .id
+                .as_deref()
+                .or(alias.error.as_deref())
+                .unwrap_or_default();
+            lines.push(format!(
+                "{} = {}  [alias: {selected}]",
+                alias.symbol, alias.target
+            ));
+        }
+        for row in &self.matches {
+            let mut line = format!("{}: {}", row.symbol, row.ids.join(", "));
+            if let Some(id) = row.override_id {
+                line.push_str(&format!("  [override: {id}]"));
+            }
+            lines.push(line);
         }
         if lines.is_empty() {
             "No matches".into()
@@ -115,15 +170,20 @@ mod tests {
         );
         assert_eq!(catalog.resolve("BTC"), Ok(Asset::Coin("btc-bitcoin")));
         assert_eq!(catalog.resolve("XAU"), Ok(Asset::Fiat("XAU")));
-        assert_eq!(catalog.list(None).lines().count(), 2);
+        assert_eq!(catalog.list(None).text().lines().count(), 2);
 
         fs::write(&file, include_str!("../../config.example.toml")).unwrap();
         let catalog = read();
         assert_eq!(catalog.resolve("XBT"), Ok(Asset::Coin("btc-bitcoin")));
         assert_eq!(catalog.resolve("SOL"), Ok(Asset::Coin("sol-solana")));
         assert_eq!(catalog.resolve("RON"), Ok(Asset::Fiat("RON")));
-        assert!(catalog.list(Some("XBT")).contains("btc-bitcoin"));
-        assert!(catalog.list(Some("SOL")).contains("sol-other, sol-solana"));
+        assert!(catalog.list(Some("XBT")).text().contains("btc-bitcoin"));
+        assert!(
+            catalog
+                .list(Some("SOL"))
+                .text()
+                .contains("sol-other, sol-solana")
+        );
         let custom = "[aliases]\nS = 'SOL'\nA = 'B'\nB = 'A'\n[overrides]\nSOL = 'sol-other'\nBTC = 'missing'";
         fs::write(&file, custom).unwrap();
         let catalog = read();

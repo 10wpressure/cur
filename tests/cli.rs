@@ -164,3 +164,43 @@ esac
         assert!(home.run("1 btc usd", false).contains("config.toml"));
     }
 }
+
+#[test]
+fn json_is_structured_and_preserves_exit_status() {
+    let home = Home::new("json");
+    let query =
+        |args: &str, ok| serde_json::from_str::<serde_json::Value>(&home.run(args, ok)).unwrap();
+    assert_eq!(
+        query("--json --version", true)["version"],
+        env!("CARGO_PKG_VERSION")
+    );
+    assert!(query("--json update", false)["error"].is_string());
+    home.config(include_str!("../config.example.toml"));
+    home.seed("coins.json", COINS);
+    home.seed("rates/coingecko-bitcoin.json", "50000.12345");
+    let result = query("--json 1 xbt usd", true);
+    assert_eq!(result["result"], 50000.12345);
+    assert_eq!(result["from_quote"]["provider"], "coingecko");
+    assert_eq!(result["from_quote"]["stale"], false);
+    assert_eq!(result["warnings"][0], "fiat catalog unavailable");
+    assert_eq!(
+        query("search xbt --json", true)["alias"]["id"],
+        "btc-bitcoin"
+    );
+    assert_eq!(
+        query("--json search btc", true)["matches"][0]["ids"][0],
+        "btc-bitcoin"
+    );
+    assert!(query("--json duplicates", true)["matches"].is_array());
+    assert_eq!(query("--json 0 usd btc", true)["result"], 0.);
+    assert!(query("--json 1 xyz usd", false)["error"].is_string());
+    home.config("[cache]\ncrypto_ttl=0");
+    assert_eq!(query("--json 1 btc usd", true)["from_quote"]["stale"], true);
+    home.config("bad = [");
+    assert!(
+        query("--json 1 btc usd", false)["error"]
+            .as_str()
+            .unwrap()
+            .contains("config.toml")
+    );
+}

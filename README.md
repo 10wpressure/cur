@@ -69,6 +69,31 @@ supplies the coins available through its public API.
 Listings change over time. If several assets share a symbol, run `cur search`
 with that symbol and copy the desired ID into `[overrides]` in your config.
 
+## JSON output
+
+Add `--json` before or after a query for one JSON object on stdout.
+Errors return a nonzero exit status and an `error` string. Cache write
+diagnostics go to stderr.
+
+```sh
+cur --json 0.5 btc eur
+cur 100 usd btc --json | jq '.result'
+cur --json search sol
+cur --json duplicates
+cur --json update
+```
+
+Conversions include the numeric `amount`, `from`, `to`, and `result`
+before display rounding. Each of `from_quote` and `to_quote` contains
+`provider`, `usd_price`, `age_seconds`, and `stale`. USD uses a fixed price
+of 1 and a null provider. Zero amounts and conversions to the same asset
+need no quotes, so both quote fields are null.
+
+Search and duplicate queries return `matches` with symbols, IDs and overrides.
+An alias lookup also returns `alias` with its target and resolved ID or error.
+Updates return the number of distinct `symbols`. Check `warnings` on all four
+commands for incomplete or stale catalogs.
+
 ## Configuration
 
 Edit `~/.config/cur/config.toml` to set your aliases and preferred IDs.
