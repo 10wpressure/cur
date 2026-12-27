@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(catalog.resolve("XAU"), Ok(Asset::Fiat("XAU")));
         assert_eq!(catalog.list(None).lines().count(), 2);
 
-        fs::write(&file, include_str!("../config.example.toml")).unwrap();
+        fs::write(&file, include_str!("../../config.example.toml")).unwrap();
         let catalog = read();
         assert_eq!(catalog.resolve("XBT"), Ok(Asset::Coin("btc-bitcoin")));
         assert_eq!(catalog.resolve("SOL"), Ok(Asset::Coin("sol-solana")));
