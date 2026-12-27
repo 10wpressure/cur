@@ -1,0 +1,122 @@
+use crate::{
+    USAGE,
+    catalog::Catalog,
+    rates::{Asset, positive},
+};
+use std::{path::Path, thread};
+
+fn number(n: f64, fiat: bool) -> String {
+    if n != 0. && !(1e-10..1e15).contains(&n) {
+        return format!("{n:.6e}");
+    }
+    let digits = if n == 0. || n >= 1. {
+        if fiat { 2 } else { 8 }
+    } else {
+        (5. - n.log10().floor()) as usize
+    };
+    format!("{n:.digits$}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
+}
+
+pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Result<String, String> {
+    let &[raw, from, to] = words else {
+        return Err(USAGE.into());
+    };
+    let amount = raw.replace(',', ".").parse::<f64>().map_err(|_| USAGE)?;
+    if !amount.is_finite()
+        || amount < 0.
+        || ![from, to]
+            .iter()
+            .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+    {
+        return Err(USAGE.into());
+    }
+    let (from, to) = (from.to_ascii_uppercase(), to.to_ascii_uppercase());
+    let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
+    if src == dst || amount == 0. {
+        return Ok(format!("{raw} {from} = {amount} {to}"));
+    }
+    let (a, b) = thread::scope(|s| {
+        let first = s.spawn(|| src.quote(dir, now));
+        let second = dst.quote(dir, now);
+        (first.join().unwrap(), second)
+    });
+    let ((x, age_x), (y, age_y)) = (a?, b?);
+    let result = positive(amount * (x / y)).ok_or("Amount out of range")?;
+    let result = number(result, matches!(dst, Asset::Fiat(_)));
+    let age = age_x.max(age_y);
+    let mut line = format!("{raw} {from} ≈ {result} {to}");
+    if age > 0 {
+        line.push_str(&format!(" · cached {} min ago", age / 60));
+    }
+    Ok(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{env, fs};
+
+    #[test]
+    fn converts_using_cached_rates() {
+        let dir = env::temp_dir().join(format!("cur-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let mut catalog = Catalog::default();
+        for id in [
+            "btc-bitcoin",
+            "eth-ethereum",
+            "usdt-tether",
+            "fiat:USD",
+            "fiat:RUB",
+            "fiat:EUR",
+        ] {
+            let symbol = id
+                .strip_prefix("fiat:")
+                .unwrap_or_else(|| id.split('-').next().unwrap());
+            catalog
+                .entries
+                .insert(symbol.to_ascii_uppercase(), vec![id.into()]);
+        }
+        for (code, price) in [
+            ("BTC", 50000.),
+            ("ETH", 2000.),
+            ("USDT", 0.99),
+            ("RUB", 0.0125),
+            ("EUR", 0.8),
+        ] {
+            catalog
+                .resolve(code)
+                .unwrap()
+                .quote_with(&dir, 100, |_| Some(price))
+                .unwrap();
+        }
+        let check = |s: &str| {
+            convert(
+                &s.split_whitespace().collect::<Vec<_>>(),
+                &dir,
+                101,
+                &catalog,
+            )
+        };
+        let run = |s| check(s).unwrap();
+        assert_eq!(run("0.5 btc eur"), "0.5 BTC ≈ 31250 EUR");
+        assert_eq!(run("500 usdt RUB"), "500 USDT ≈ 39600 RUB");
+        assert_eq!(run("100 usd btc"), "100 USD ≈ 0.002 BTC");
+        assert_eq!(run("1 eth btc"), "1 ETH ≈ 0.04 BTC");
+        assert_eq!(run("100 usd rub"), "100 USD ≈ 8000 RUB");
+        assert_eq!(run("0,01 USD BTC"), "0,01 USD ≈ 0.0000002 BTC");
+        assert_eq!(run("0 btc usd"), "0 BTC = 0 USD");
+        for bad in [
+            "NaN btc eur",
+            "1 btc",
+            "1 ??? usd",
+            "1 xxxx usd",
+            "1 usd rub extra",
+        ] {
+            assert!(check(bad).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
