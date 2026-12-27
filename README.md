@@ -16,8 +16,17 @@ also pass the full query as one argument, e.g. `cur '0.5 btc eur'`.
 
 ## Install
 
-You need a Rust toolchain with Cargo, a system linker, and `curl` on your
-`PATH`. From the project directory, run the shell installer directly.
+Download the archive for your machine from [GitHub Releases](https://github.com/10wpressure/cur/releases).
+You need `curl` on your `PATH`. The prebuilt archives work without Rust.
+
+| Platform | Archive |
+| --- | --- |
+| macOS on Apple Silicon | `cur-aarch64-apple-darwin.tar.gz` |
+| Linux x86-64 (glibc, built on Ubuntu 24.04) | `cur-x86_64-unknown-linux-gnu.tar.gz` |
+
+Compare the archive's `shasum -a 256` or `sha256sum` output with the entry
+in the release's `SHA256SUMS`. Extract the archive and open the extracted
+folder in Terminal. The macOS binaries are not notarized by Apple.
 
 ```sh
 ./install.sh                     # CLI only
@@ -32,9 +41,20 @@ directory once.
 
 `--no-integrations` leaves existing shortcuts untouched. Use it on its own.
 
-The installer builds `~/.local/bin/cur`, creates the [config](#configuration)
-only if missing, refreshes both catalogs, and runs `cur 100 usd btc`.
-The last two steps need internet access. Rerun the installer to upgrade.
+The installer puts `cur` in `~/.local/bin` and creates the [config](#configuration)
+only if missing. To upgrade, run the installer from the new archive.
+Try `~/.local/bin/cur 100 usd btc` with internet access to fetch rates.
+If your shell can't find `cur`, add this line to your shell profile.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### Build from source
+
+With Rust, Cargo, a system linker and `curl`, run the same `./install.sh`
+commands from the project directory. The source installer also refreshes
+both catalogs and runs `cur 100 usd btc` over the network.
 
 If you use a task runner, pick any one of these shortcuts to the same script.
 
@@ -47,11 +67,6 @@ just install
 Use `install-all` in place of `install` for both launcher integrations.
 
 If mise asks for trust, review `mise.toml` and run `mise trust` in this directory.
-If your shell can't find `cur`, add this line to your shell profile.
-
-```sh
-export PATH="$HOME/.local/bin:$PATH"
-```
 
 ## Find currencies and resolve conflicts
 
@@ -179,8 +194,9 @@ unless both catalogs refresh.
 ### Vorssaint
 
 I use `cur` in the [Vorssaint](https://github.com/vorssaint/vorssaint-utils) Command Bar.
-Quit Vorssaint before adding the shortcut for the first time. Run one of
-these commands from the project directory, then reopen Vorssaint.
+Quit Vorssaint before adding the shortcut for the first time. Run
+`./install.sh --vorssaint` from the extracted archive or use any of
+these commands from the source directory, then reopen Vorssaint.
 
 ```sh
 ./install.sh --vorssaint
@@ -192,8 +208,9 @@ just install-vorssaint
 Type `cur 0.5 btc eur` in the Command Bar and press Return to copy the result.
 The Command Bar must be enabled. The installer leaves global hotkeys alone.
 
-The [registration script](integrations/vorssaint/install.swift) uses Swift
-from the Xcode Command Line Tools and the shortcut format in
+The macOS archive includes a prebuilt registration helper. Building the
+[helper](integrations/vorssaint/install.swift) from source requires Swift
+from the Xcode Command Line Tools. It uses the shortcut format in
 [Vorssaint 3.4.7](https://github.com/vorssaint/vorssaint-utils/blob/v3.4.7/Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift).
 It adds `cur` to `commandBarLinks` once. If another shortcut already uses
 that name, registration stops without replacing it.

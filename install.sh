@@ -35,15 +35,24 @@ case ${XDG_CONFIG_HOME:-} in
 esac
 config="$config_home/cur"
 
-cargo build --release --locked --target-dir target
+exe=./cur
+if [ -f Cargo.toml ]; then
+    cargo build --release --locked --target-dir target
+    exe=target/release/cur
+fi
+"$exe" --version
 mkdir -p "$bin" "$config"
-install -m 755 target/release/cur "$bin/cur"
+install -m 755 "$exe" "$bin/cur"
 if [ ! -e "$config/config.toml" ]; then
     cp -n config.example.toml "$config/config.toml"
 fi
 
 if "$vorssaint"; then
-    /usr/bin/swift integrations/vorssaint/install.swift "$bin/cur"
+    if [ -f Cargo.toml ]; then
+        /usr/bin/swift integrations/vorssaint/install.swift "$bin/cur"
+    else
+        integrations/vorssaint/install "$bin/cur"
+    fi
 fi
 if "$raycast"; then
     scripts="${RAYCAST_SCRIPT_DIR:-$config_home/raycast/scripts}"
@@ -61,5 +70,8 @@ if "$raycast"; then
     echo "If needed, use Add Script Directory in Raycast settings to add $scripts"
 fi
 
-"$bin/cur" update
-"$bin/cur" '100 usd btc'
+echo "Installed $bin/cur"
+if [ -f Cargo.toml ]; then
+    "$bin/cur" update
+    "$bin/cur" '100 usd btc'
+fi
