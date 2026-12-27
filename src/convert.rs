@@ -39,8 +39,8 @@ pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Resul
         return Ok(format!("{raw} {from} = {amount} {to}"));
     }
     let (a, b) = thread::scope(|s| {
-        let first = s.spawn(|| src.quote(dir, now));
-        let second = dst.quote(dir, now);
+        let first = s.spawn(|| src.quote(dir, now, &catalog.config));
+        let second = dst.quote(dir, now, &catalog.config);
         (first.join().unwrap(), second)
     });
     let ((x, age_x), (y, age_y)) = (a?, b?);
@@ -89,7 +89,7 @@ mod tests {
             catalog
                 .resolve(code)
                 .unwrap()
-                .quote_with(&dir, 100, |_| Some(price))
+                .quote_with(&dir, 100, &catalog.config, |_| Some(price))
                 .unwrap();
         }
         let check = |s: &str| {

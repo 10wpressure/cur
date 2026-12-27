@@ -75,3 +75,36 @@ fn independent_catalogs() {
     );
     assert!(home.run("search eur", true).contains("fiat:EUR"));
 }
+
+#[test]
+fn configurable_lifetimes_and_timeout() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new("settings");
+    home.seed("coins.json", COINS);
+    home.seed("currencies.json", FIAT);
+    home.seed("rates/coin-btc-bitcoin.json", "100");
+    home.seed("rates/fiat-EUR.json", "0.8");
+    let curl = home.0.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+[ "$4" = 7 ] || exit 1
+echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":200}}}'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 125 EUR");
+    home.config("[cache]\ncrypto_ttl = 0\n[network]\ntimeout = 7");
+    assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 250 EUR");
+    home.config("[cache]\ncatalog_ttl = 0");
+    assert!(home.run("1 btc eur", true).contains("stale fiat"));
+    for bad in [
+        "[network]\ntimeout = 0",
+        "[cache]\nfiat_ttl = -1",
+        "[network]\ntimeout_ms = 1",
+    ] {
+        home.config(bad);
+        assert!(home.run("1 btc usd", false).contains("config.toml"));
+    }
+}

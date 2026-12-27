@@ -102,6 +102,12 @@ using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.
 The catalogs refresh on the first request after 24 hours. Quotes in `rates/`
 refresh on demand after five minutes for crypto or six hours for currencies and metals.
 
+Set `crypto_ttl`, `fiat_ttl`, and `catalog_ttl` under `[cache]` in
+`config.toml` to change those intervals. All values are in seconds. Set a TTL
+to zero to try a refresh every time while keeping the last value for outages.
+Under `[network]`, `timeout` limits each HTTP request (default 2 seconds,
+positive integers only). See the [example](config.example.toml) for defaults.
+
 If a refresh fails, the converter warns you and uses the last saved catalog
 or quote when available. Cache age measures time since download. The provider's
 rate may be older.

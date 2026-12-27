@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Catalog {
-    config: Config,
+    pub config: Config,
     pub entries: BTreeMap<String, Vec<String>>,
     pub warnings: Vec<String>,
 }
@@ -90,14 +90,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cur-mapping-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let file = dir.join("config.toml");
-        load(&dir, false, 0, false, |_| {
+        load(&dir, false, 0, false, 86400, |_| {
             Some(json!([
                 {"type":"currency","iso_code":"USD"},{"type":"currency","iso_code":"RON"},
                 {"type":"crypto","iso_code":"BTC"},{"type":"metal","iso_code":"XAU"}
             ]))
         })
         .unwrap();
-        load(&dir, true, 0, false, |_| {
+        load(&dir, true, 0, false, 86400, |_| {
             Some(json!([
                 {"symbol":"SOL","id":"sol-other"},{"symbol":"SOL","id":"sol-solana"},
                 {"symbol":"RON","id":"ron-ronin-token"},{"symbol":"BTC","id":"btc-bitcoin"}

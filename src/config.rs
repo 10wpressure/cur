@@ -33,8 +33,40 @@ pub fn cache_dir(home: &Path) -> PathBuf {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub cache: Cache,
+    pub network: Network,
     pub aliases: BTreeMap<String, String>,
     pub overrides: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Cache {
+    pub crypto_ttl: u64,
+    pub fiat_ttl: u64,
+    pub catalog_ttl: u64,
+}
+
+impl Default for Cache {
+    fn default() -> Self {
+        Self {
+            crypto_ttl: 300,
+            fiat_ttl: 21600,
+            catalog_ttl: 86400,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Network {
+    pub timeout: u32,
+}
+
+impl Default for Network {
+    fn default() -> Self {
+        Self { timeout: 2 }
+    }
 }
 
 impl Config {
@@ -45,6 +77,9 @@ impl Config {
             Err(e) => return Err(format!("config.toml: {e}")),
         };
         let config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;
+        if config.network.timeout == 0 {
+            return Err("config.toml: network.timeout must be positive".into());
+        }
         for key in config.aliases.keys().chain(config.overrides.keys()) {
             if key.is_empty()
                 || key != &key.to_ascii_uppercase()

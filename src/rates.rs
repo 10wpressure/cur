@@ -1,3 +1,4 @@
+use crate::config::Config;
 use crate::io::{download, save};
 use serde_json::Value;
 use std::{fs, path::Path};
@@ -25,29 +26,32 @@ impl Asset<'_> {
         }
     }
 
-    fn fetch(self) -> Option<f64> {
+    fn fetch(self, timeout: u32) -> Option<f64> {
         let url = match self {
             Self::Fiat(code) => format!("https://api.frankfurter.dev/v2/rate/USD/{code}"),
             Self::Coin(id) => format!("https://api.coinpaprika.com/v1/tickers/{id}?quotes=USD"),
         };
-        self.usd_price(&download(&url)?)
+        self.usd_price(&download(&url, timeout)?)
     }
 
     // USD per unit and age in seconds if refresh failed.
-    pub fn quote(self, dir: &Path, now: u64) -> Result<(f64, u64), String> {
-        self.quote_with(dir, now, Self::fetch)
+    pub fn quote(self, dir: &Path, now: u64, config: &Config) -> Result<(f64, u64), String> {
+        self.quote_with(dir, now, config, |asset| {
+            asset.fetch(config.network.timeout)
+        })
     }
 
     pub fn quote_with(
         self,
         dir: &Path,
         now: u64,
+        config: &Config,
         fetch: impl FnOnce(Self) -> Option<f64>,
     ) -> Result<(f64, u64), String> {
         let (key, ttl) = match self {
             Self::Fiat("USD") => return Ok((1., 0)),
-            Self::Fiat(code) => (code, 6 * 3600),
-            Self::Coin(id) => (id, 300),
+            Self::Fiat(code) => (code, config.cache.fiat_ttl),
+            Self::Coin(id) => (id, config.cache.crypto_ttl),
         };
         let kind = if matches!(self, Self::Coin(_)) {
             "coin"
@@ -84,24 +88,29 @@ mod tests {
     fn refreshes_expired_quotes_and_falls_back_only_if_cached() {
         let dir = std::env::temp_dir().join(format!("cur-rates-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
+        let config = Config::default();
         for (asset, ttl) in [
             (Asset::Coin("btc-bitcoin"), 300),
             (Asset::Fiat("EUR"), 21600),
         ] {
-            assert!(asset.quote_with(&dir, 100, |_| None).is_err());
-            asset.quote_with(&dir, 100, |_| Some(2.)).unwrap();
+            assert!(asset.quote_with(&dir, 100, &config, |_| None).is_err());
+            asset.quote_with(&dir, 100, &config, |_| Some(2.)).unwrap();
             assert_eq!(
                 asset
-                    .quote_with(&dir, 99 + ttl, |_| panic!("unexpected fetch"))
+                    .quote_with(&dir, 99 + ttl, &config, |_| panic!("unexpected fetch"))
                     .unwrap(),
                 (2., 0)
             );
             assert_eq!(
-                asset.quote_with(&dir, 100 + ttl, |_| None).unwrap(),
+                asset
+                    .quote_with(&dir, 100 + ttl, &config, |_| None)
+                    .unwrap(),
                 (2., ttl)
             );
             assert_eq!(
-                asset.quote_with(&dir, 101 + ttl, |_| Some(3.)).unwrap(),
+                asset
+                    .quote_with(&dir, 101 + ttl, &config, |_| Some(3.))
+                    .unwrap(),
                 (3., 0)
             );
         }

@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, path::Path, thread};
 
-const DAY: u64 = 86400;
 const FIAT_URL: &str = "https://api.frankfurter.dev/v2/currencies";
 const COIN_URL: &str = "https://api.coinpaprika.com/v1/tickers?quotes=USD";
 
@@ -19,9 +18,11 @@ pub(super) struct Entry {
 
 impl Catalog {
     pub fn open(dir: &Path, now: u64, force: bool, config: Config) -> Result<Self, String> {
+        let fetch = |url: &str| download(url, config.network.timeout);
+        let ttl = config.cache.catalog_ttl;
         let (fiat, coins) = thread::scope(|s| {
-            let coins = s.spawn(|| load(dir, true, now, force, download));
-            let fiat = load(dir, false, now, force, download);
+            let coins = s.spawn(|| load(dir, true, now, force, ttl, fetch));
+            let fiat = load(dir, false, now, force, ttl, fetch);
             (fiat, coins.join().unwrap())
         });
         let mut result = Self {
@@ -110,6 +111,7 @@ pub(super) fn load(
     coins: bool,
     now: u64,
     force: bool,
+    ttl: u64,
     fetch: impl FnOnce(&str) -> Option<Value>,
 ) -> Result<(Vec<Entry>, bool), String> {
     let (file, url) = if coins {
@@ -123,7 +125,7 @@ pub(super) fn load(
         .and_then(|b| serde_json::from_slice::<(u64, Vec<Entry>)>(&b).ok())
         .filter(|(time, entries)| *time <= now && valid(entries, coins));
     let fallback = match cached {
-        Some((time, rows)) if !force && now - time < DAY => return Ok((rows, false)),
+        Some((time, rows)) if !force && now - time < ttl => return Ok((rows, false)),
         other => other,
     };
     let Some(rows) = fetch(url)
@@ -146,6 +148,7 @@ pub(super) fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+    const TTL: u64 = 37;
     use serde_json::json;
 
     #[test]
@@ -153,9 +156,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cur-refresh-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let sample = || json!([{"symbol":"abc", "id":"abc-first"}]);
-        assert!(load(&dir, true, 0, false, |_| None).is_err());
-        load(&dir, true, 0, false, |_| Some(sample())).unwrap();
-        let (old, stale) = load(&dir, true, DAY - 1, false, |_| panic!("cache hit")).unwrap();
+        assert!(load(&dir, true, 0, false, TTL, |_| None).is_err());
+        load(&dir, true, 0, false, TTL, |_| Some(sample())).unwrap();
+        let (old, stale) = load(&dir, true, TTL - 1, false, TTL, |_| panic!("cache hit")).unwrap();
         assert_eq!(old[0].symbol, "ABC");
         assert!(!stale);
         let path = dir.join("coins.json");
@@ -166,18 +169,18 @@ mod tests {
             Some(json!([{}])),
             Some(json!([{"symbol":"ABC","id":"../bad"}])),
         ] {
-            let (old, stale) = load(&dir, true, DAY, false, |_| bad).unwrap();
+            let (old, stale) = load(&dir, true, TTL, false, TTL, |_| bad).unwrap();
             assert!(stale);
             assert_eq!(old[0].id, "abc-first");
             assert_eq!(fs::read(&path).unwrap(), original);
         }
-        let (new, stale) = load(&dir, true, DAY, false, |_| {
+        let (new, stale) = load(&dir, true, TTL, false, TTL, |_| {
             Some(json!([{"symbol":"NEW","id":"new-coin"}]))
         })
         .unwrap();
         assert!(!stale);
         assert_eq!(new[0].symbol, "NEW");
-        let (forced, _) = load(&dir, true, DAY + 1, true, |_| Some(sample())).unwrap();
+        let (forced, _) = load(&dir, true, TTL + 1, true, TTL, |_| Some(sample())).unwrap();
         assert_eq!(forced[0].symbol, "ABC");
         fs::remove_dir_all(dir).unwrap();
     }

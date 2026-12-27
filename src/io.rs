@@ -1,13 +1,13 @@
 use serde_json::Value;
 use std::{fs, path::Path, process::Command};
 
-pub fn download(url: &str) -> Option<Value> {
+pub fn download(url: &str, timeout: u32) -> Option<Value> {
     let out = Command::new("curl")
         .args([
             "-qfsS",
             "--compressed",
             "--max-time",
-            "2",
+            &timeout.to_string(),
             "--max-filesize",
             "8388608",
             url,
