@@ -23,8 +23,8 @@ You need a Rust toolchain with Cargo, a system linker, and `curl` on your
 ./install.sh
 ```
 
-On macOS, use [`./install.sh --vorssaint`](#vorssaint) to also register a
-Command Bar shortcut. The default installer leaves launcher settings alone.
+On macOS, add [`--vorssaint`](#vorssaint), [`--raycast`](#raycast), or both
+to install launcher integrations. The default installer leaves launchers alone.
 
 The installer builds `~/.local/bin/cur`, creates the [config](#configuration)
 only if missing, refreshes both catalogs, and runs `cur 100 usd btc`.
@@ -129,10 +129,21 @@ cached result for the same query.
 
 ### Raycast
 
-In **Settings → Extensions → + → Add Script Directory**, select the
-[`integrations/raycast`](integrations/raycast) directory. Run the
-[Script Command](https://github.com/raycast/script-commands) **Convert Currency**
-and enter `0.5 btc eur` as its argument.
+Run `./install.sh --raycast` on macOS to copy the
+[Script Command](integrations/raycast/cur.sh) to `~/.config/raycast/scripts/cur.sh`.
+An absolute `XDG_CONFIG_HOME` replaces `~/.config`. The equivalent task
+is `install-raycast` in Make, mise, and just.
+
+If you already have a folder registered with Raycast, use it directly.
+
+```sh
+RAYCAST_SCRIPT_DIR="$HOME/My Scripts" ./install.sh --raycast
+```
+
+For a new folder, open [Raycast Settings](https://manual.raycast.com/script-commands),
+choose **Add Script Directory** under **Script Commands**, and select the folder
+printed by the installer once. Run **Convert Currency** and enter `0.5 btc eur`.
+The installer leaves an existing, different `cur.sh` untouched.
 
 ### Alfred
 

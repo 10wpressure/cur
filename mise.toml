@@ -8,3 +8,7 @@ run = "./install.sh"
 [tasks.install-vorssaint]
 description = "Install cur and register it in the Vorssaint Command Bar"
 run = "./install.sh --vorssaint"
+
+[tasks.install-raycast]
+description = "Install cur and its Raycast Script Command"
+run = "./install.sh --raycast"
