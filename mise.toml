@@ -5,6 +5,10 @@ rust = "latest"
 description = "Install cur, refresh the catalogs, and test a conversion"
 run = "./install.sh"
 
+[tasks.install-all]
+description = "Install cur with Vorssaint and Raycast integrations"
+run = "./install.sh --all"
+
 [tasks.install-vorssaint]
 description = "Install cur and register it in the Vorssaint Command Bar"
 run = "./install.sh --vorssaint"

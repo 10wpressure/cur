@@ -1,6 +1,9 @@
 install:
     ./install.sh
 
+install-all:
+    ./install.sh --all
+
 install-vorssaint:
     ./install.sh --vorssaint
 

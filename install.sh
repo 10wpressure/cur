@@ -4,16 +4,25 @@ CDPATH='' cd "$(dirname "$0")"
 
 vorssaint=false
 raycast=false
+no_integrations=false
 for option in "$@"; do
     case "$option" in
         --vorssaint) vorssaint=true ;;
         --raycast) raycast=true ;;
-        *) echo "Usage: ./install.sh [--vorssaint] [--raycast]" >&2; exit 2 ;;
+        --all) vorssaint=true; raycast=true ;;
+        --no-integrations) no_integrations=true ;;
+        *) echo "Usage: ./install.sh [--all | --no-integrations | --vorssaint [--raycast] | --raycast]" >&2; exit 2 ;;
     esac
 done
-if [ "$#" -gt 0 ] && [ "$(uname -s)" != Darwin ]; then
-    echo "Launcher integrations require macOS" >&2
-    exit 1
+if "$vorssaint" || "$raycast"; then
+    if "$no_integrations"; then
+        echo "--no-integrations cannot be combined with --all, --vorssaint or --raycast" >&2
+        exit 2
+    fi
+    if [ "$(uname -s)" != Darwin ]; then
+        echo "Launcher integrations require macOS" >&2
+        exit 1
+    fi
 fi
 
 : "${HOME:?Set HOME before installing cur}"

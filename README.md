@@ -20,11 +20,17 @@ You need a Rust toolchain with Cargo, a system linker, and `curl` on your
 `PATH`. From the project directory, run the shell installer directly.
 
 ```sh
-./install.sh
+./install.sh                     # CLI only
+./install.sh --no-integrations   # Explicit CLI-only install
+./install.sh --all               # CLI, Vorssaint and Raycast on macOS
 ```
 
-On macOS, add [`--vorssaint`](#vorssaint), [`--raycast`](#raycast), or both
-to install launcher integrations. The default installer leaves launchers alone.
+On macOS, `--all` combines [`--vorssaint`](#vorssaint) and [`--raycast`](#raycast).
+You can also use either flag on its own. Quit Vorssaint before registering
+the shortcut for the first time. Raycast may need you to add the script
+directory once.
+
+`--no-integrations` leaves existing shortcuts untouched. Use it on its own.
 
 The installer builds `~/.local/bin/cur`, creates the [config](#configuration)
 only if missing, refreshes both catalogs, and runs `cur 100 usd btc`.
@@ -37,6 +43,8 @@ make install
 mise run install   # mise also manages Rust
 just install
 ```
+
+Use `install-all` in place of `install` for both launcher integrations.
 
 If mise asks for trust, review `mise.toml` and run `mise trust` in this directory.
 If your shell can't find `cur`, add this line to your shell profile.
