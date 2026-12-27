@@ -14,6 +14,25 @@ use std::{
 };
 
 const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur update";
+const HELP: &str = "Convert fiat currencies, metals and cryptocurrencies.
+
+Usage
+  cur <amount> <from> <to>   Convert an amount using USD cross rates
+  cur search <symbol-or-id>  Find currencies and their provider IDs
+  cur duplicates             List symbols shared by multiple assets
+  cur update                 Refresh both catalogs
+
+Options
+  -h, --help                 Show this help
+  -V, --version              Show the installed version
+
+Examples
+  cur 0.5 btc eur
+  cur '100 usd eth'
+  cur search sol
+
+Symbols are case-insensitive. Use a decimal point or comma.
+Edit ~/.config/cur/config.toml or $XDG_CONFIG_HOME/cur/config.toml.";
 
 fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
     let dir = config::cache_dir(home);
@@ -42,9 +61,10 @@ fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
 
 fn main() {
     let input = env::args().skip(1).collect::<Vec<_>>().join(" ");
-    if matches!(input.as_str(), "-h" | "--help") {
-        println!("{USAGE}");
-        return;
+    match input.trim() {
+        "-h" | "--help" => return println!("{HELP}"),
+        "-V" | "--version" => return println!("cur {}", env!("CARGO_PKG_VERSION")),
+        _ => {}
     }
     let Some(home) = env::home_dir() else {
         println!("Home directory unavailable");

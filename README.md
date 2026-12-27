@@ -56,6 +56,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ## Find currencies and resolve conflicts
 
 ```sh
+cur --help        # Show usage and examples.
+cur --version     # Print the installed version.
 cur search sol    # Search by symbol or ID, with exact matches first.
 cur duplicates    # List shared symbols, including those with overrides.
 cur update        # Refresh both catalogs immediately.

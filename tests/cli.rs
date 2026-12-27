@@ -52,6 +52,23 @@ const COINS: &str = r#"[{"symbol":"BTC","id":"btc-bitcoin"},{"symbol":"ETH","id"
 const FIAT: &str = r#"[{"symbol":"USD","id":"fiat:USD"},{"symbol":"EUR","id":"fiat:EUR"}]"#;
 
 #[test]
+fn help_and_version_need_no_config_or_network() {
+    let home = Home::new("help");
+    home.config("broken = [");
+    let help = home.run("--help", true);
+    assert_eq!(home.run("-h", true), help);
+    for word in ["search", "duplicates", "update", "config.toml", "btc eur"] {
+        assert!(help.contains(word));
+    }
+    for flag in ["-V", "--version"] {
+        assert_eq!(
+            home.run(flag, true),
+            format!("cur {}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}
+
+#[test]
 fn independent_catalogs() {
     let home = Home::new("partial");
     home.config(include_str!("../config.example.toml"));
