@@ -1,1 +1,6 @@
 /target
+.openidea/
+.idea/
+.DS_Store
+config.toml
+.env

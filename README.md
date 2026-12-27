@@ -71,3 +71,8 @@ minutes for crypto or six hours for currencies and metals.
 If a refresh fails, the converter warns you and uses the last saved catalog
 or quote when available. Cache age measures time since download. The provider's
 rate may be older.
+
+## License
+
+You may use this project under either the [MIT License](LICENSE-MIT)
+or the [Apache License 2.0](LICENSE-APACHE).

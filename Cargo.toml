@@ -2,6 +2,8 @@
 name = "cur"
 version = "0.1.0"
 edition = "2024"
+description = "Convert fiat currencies and cryptocurrencies in the Vorssaint Command Bar"
+license = "MIT OR Apache-2.0"
 
 [dependencies]
 serde_json = "1"
