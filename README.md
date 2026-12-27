@@ -6,19 +6,21 @@ decimal point or comma and omit thousands separators.
 
 ## Install on macOS
 
-Install Rust, then run these commands from the project directory.
+From the project directory, run either command with the macOS Command Line Tools installed.
 
 ```sh
-cargo install --locked --path . --root "$HOME/.local"
-mkdir -p "$HOME/.config/vorssaint-cur"
-cp -n config.example.toml "$HOME/.config/vorssaint-cur/config.toml"
-"$HOME/.local/bin/cur" update
-"$HOME/.local/bin/cur" '100 usd btc'
+make install       # Use your installed Rust toolchain.
+mise run install   # Let mise manage Rust and run the same Make target.
 ```
+
+If mise asks for trust, review `mise.toml` and run `mise trust` in this directory.
+Both commands install or replace `~/.local/bin/cur`, create
+`~/.config/vorssaint-cur/config.toml` only if missing, refresh the catalogs,
+and run `cur 100 usd btc`. The last two steps need internet access.
 
 In Vorssaint settings, open **Command Bar → Your Shortcuts → Add Shortcut → Script**.
 Name the shortcut `cur`, select `~/.local/bin/cur`, and leave both options unchecked.
-To upgrade, replace the executable at the same path.
+To upgrade, rerun either install command. The shortcut and your configuration stay in place.
 
 ## Find currencies and resolve conflicts
 
