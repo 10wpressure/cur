@@ -28,11 +28,38 @@ impl Catalog {
             config,
             ..Self::default()
         };
-        for (rows, stale) in [fiat?, coins?] {
-            result.stale |= stale;
+        if let (Err(a), Err(b)) = (&fiat, &coins) {
+            return Err(format!("{a}. {b}"));
+        }
+        if force {
+            if let Err(e) = &fiat {
+                return Err(e.clone());
+            }
+            if let Err(e) = &coins {
+                return Err(e.clone());
+            }
+        }
+        // All prices use USD as their base, even without a fiat catalog.
+        if fiat.is_err() {
+            result.entries.insert("USD".into(), vec!["fiat:USD".into()]);
+        }
+        for (name, loaded) in [("fiat", fiat), ("crypto", coins)] {
+            let Ok((rows, stale)) = loaded else {
+                result.warnings.push(format!("{name} catalog unavailable"));
+                continue;
+            };
+            if stale {
+                result.warnings.push(format!("using stale {name} catalog"));
+            }
             for e in rows {
                 result.entries.entry(e.symbol).or_default().push(e.id);
             }
+        }
+        if force && !result.warnings.is_empty() {
+            return Err(format!(
+                "Catalog refresh incomplete: {}",
+                result.warnings.join(", ")
+            ));
         }
         Ok(result)
     }
@@ -107,7 +134,12 @@ pub(super) fn load(
             .map(|(_, rows)| (rows, true))
             .ok_or_else(|| format!("No live or cached catalog for {file}"));
     };
-    save(&path, &serde_json::to_vec(&(now, &rows)).unwrap()).map_err(|e| format!("{file}: {e}"))?;
+    if let Err(err) = save(&path, &serde_json::to_vec(&(now, &rows)).unwrap()) {
+        eprintln!("Could not cache {file}: {err}");
+        if force {
+            return Err(format!("{file}: {err}"));
+        }
+    }
     Ok((rows, false))
 }
 

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 pub struct Catalog {
     config: Config,
     pub entries: BTreeMap<String, Vec<String>>,
-    pub stale: bool,
+    pub warnings: Vec<String>,
 }
 
 impl Catalog {

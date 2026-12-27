@@ -106,6 +106,12 @@ If a refresh fails, the converter warns you and uses the last saved catalog
 or quote when available. Cache age measures time since download. The provider's
 rate may be older.
 
+If one catalog is unavailable and has no usable cache, `cur` uses the
+remaining catalog and flags the missing one. USD remains available as the
+base currency. Search results and duplicate detection then cover only the
+available data. A configured override must still match. `cur update` fails
+unless both catalogs refresh.
+
 ## Integrations
 
 ### Vorssaint

@@ -33,11 +33,9 @@ fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
         ["search", query] => catalog.list(Some(&query.to_ascii_uppercase())),
         _ => convert(&words, &dir, now, &catalog)?,
     };
-    if catalog.stale {
-        if force {
-            return Err("Catalog refresh incomplete. Using cached data.".into());
-        }
-        output.push_str(" · using stale catalog data");
+    for warning in &catalog.warnings {
+        output.push_str(" · ");
+        output.push_str(warning);
     }
     Ok(output)
 }
