@@ -98,6 +98,35 @@ The [example configuration](config.example.toml) maps `TON` to `GRAM`
 The converter estimates values using USD cross rates. USDT has its own quote.
 Only catalog and rate requests go to the providers. The amount stays on your machine.
 
+### Quote providers
+
+```toml
+[providers]
+crypto = ["coinpaprika", "coingecko"]
+fiat = ["frankfurter"]
+
+[coingecko]
+btc-bitcoin = "bitcoin"
+```
+
+For each asset, `cur` checks the first provider's cache and tries that API
+if needed. It then tries the next provider on a failed or invalid response.
+If all fail, it uses the most recent cached quote among the configured
+providers and reports its age. Each provider has its own cache.
+Set `crypto = ["coinpaprika"]` to turn off fallback, or reverse the order
+to prefer [CoinGecko](https://docs.coingecko.com/reference/simple-price).
+Keyless requests are [rate limited](https://docs.coingecko.com/docs/errors-and-rate-limits).
+
+Catalogs still come from CoinPaprika and Frankfurter. A CoinGecko quote
+requires an exact [ID mapping](src/providers/coingecko.toml). The optional
+`[coingecko]` table adds or replaces mappings by CoinPaprika ID. Check
+the [CoinGecko ID](https://docs.coingecko.com/demo/reference/coins-list)
+carefully, since unrelated coins can share a symbol. Unmapped assets skip
+CoinGecko. With no coin catalog at all, supported built-in symbol/ID pairs
+explicitly pinned in `[overrides]` can still be used when CoinGecko is enabled.
+
+### Cache
+
 On macOS, the cache lives in `~/Library/Caches/cur/`. On Linux, it follows
 the [XDG defaults](https://specifications.freedesktop.org/basedir/latest/),
 using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.

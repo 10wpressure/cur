@@ -7,6 +7,15 @@ catalog_ttl = 86400
 [network]
 timeout = 2
 
+# Quote providers in priority order. Catalogs still use CoinPaprika and Frankfurter.
+[providers]
+crypto = ["coinpaprika", "coingecko"]
+fiat = ["frankfurter"]
+
+# Additional or replacement mappings from exact CoinPaprika IDs to CoinGecko IDs.
+[coingecko]
+# btc-bitcoin = "bitcoin"
+
 # Resolve aliases before applying overrides to the target symbol.
 [aliases]
 XBT = "BTC"

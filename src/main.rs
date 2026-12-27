@@ -2,6 +2,7 @@ mod catalog;
 mod config;
 mod convert;
 mod io;
+mod providers;
 mod rates;
 
 use catalog::Catalog;

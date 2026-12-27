@@ -2,13 +2,11 @@ use super::Catalog;
 use crate::{
     config::Config,
     io::{download, save},
+    providers::{Provider, coingecko, coinpaprika, frankfurter, valid_id},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{fs, path::Path, thread};
-
-const FIAT_URL: &str = "https://api.frankfurter.dev/v2/currencies";
-const COIN_URL: &str = "https://api.coinpaprika.com/v1/tickers?quotes=USD";
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Entry {
@@ -29,7 +27,24 @@ impl Catalog {
             config,
             ..Self::default()
         };
-        if let (Err(a), Err(b)) = (&fiat, &coins) {
+        // Only explicitly pinned assets with an exact cross-provider mapping
+        // can be identified when the main coin catalog has never loaded.
+        if coins.is_err()
+            && result
+                .config
+                .providers
+                .crypto
+                .contains(&Provider::CoinGecko)
+        {
+            for (symbol, id) in &result.config.overrides {
+                if coingecko::known_pair(symbol, id) {
+                    result.entries.insert(symbol.clone(), vec![id.clone()]);
+                }
+            }
+        }
+        if result.entries.is_empty()
+            && let (Err(a), Err(b)) = (&fiat, &coins)
+        {
             return Err(format!("{a}. {b}"));
         }
         if force {
@@ -95,9 +110,7 @@ fn valid(rows: &[Entry], coins: bool) -> bool {
             return false;
         }
         if coins {
-            !e.id.is_empty()
-                && e.id.len() <= 200
-                && e.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            valid_id(&e.id)
         } else {
             e.symbol.len() == 3
                 && e.symbol.bytes().all(|c| c.is_ascii_uppercase())
@@ -115,9 +128,9 @@ pub(super) fn load(
     fetch: impl FnOnce(&str) -> Option<Value>,
 ) -> Result<(Vec<Entry>, bool), String> {
     let (file, url) = if coins {
-        ("coins.json", COIN_URL)
+        ("coins.json", coinpaprika::CATALOG)
     } else {
-        ("currencies.json", FIAT_URL)
+        ("currencies.json", frankfurter::CATALOG)
     };
     let path = dir.join(file);
     let cached = fs::read(&path)

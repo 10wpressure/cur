@@ -1,6 +1,7 @@
 use crate::{
     USAGE,
     catalog::Catalog,
+    providers::Provider,
     rates::{Asset, positive},
 };
 use std::{path::Path, thread};
@@ -43,12 +44,23 @@ pub fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Resul
         let second = dst.quote(dir, now, &catalog.config);
         (first.join().unwrap(), second)
     });
-    let ((x, age_x), (y, age_y)) = (a?, b?);
-    let result = positive(amount * (x / y)).ok_or("Amount out of range")?;
+    let (a, b) = (a?, b?);
+    let result = positive(amount * (a.usd_price / b.usd_price)).ok_or("Amount out of range")?;
     let result = number(result, matches!(dst, Asset::Fiat(_)));
-    let age = age_x.max(age_y);
+
     let mut line = format!("{raw} {from} ≈ {result} {to}");
-    if age > 0 {
+    if [a, b]
+        .iter()
+        .any(|q| q.provider == Some(Provider::CoinGecko))
+    {
+        line.push_str(" · CoinGecko");
+    }
+    if let Some(age) = [a, b]
+        .iter()
+        .filter(|q| q.stale)
+        .map(|q| q.age_seconds)
+        .max()
+    {
         line.push_str(&format!(" · cached {} min ago", age / 60));
     }
     Ok(line)
@@ -89,7 +101,7 @@ mod tests {
             catalog
                 .resolve(code)
                 .unwrap()
-                .quote_with(&dir, 100, &catalog.config, |_| Some(price))
+                .quote_with(&dir, 100, &catalog.config, |_, _| Some(price))
                 .unwrap();
         }
         let check = |s: &str| {

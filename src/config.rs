@@ -1,3 +1,4 @@
+use crate::providers::{Provider, valid_id};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -33,6 +34,8 @@ pub fn cache_dir(home: &Path) -> PathBuf {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub providers: Providers,
+    pub coingecko: BTreeMap<String, String>,
     pub cache: Cache,
     pub network: Network,
     pub aliases: BTreeMap<String, String>,
@@ -69,6 +72,22 @@ impl Default for Network {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Providers {
+    pub crypto: Vec<Provider>,
+    pub fiat: Vec<Provider>,
+}
+
+impl Default for Providers {
+    fn default() -> Self {
+        Self {
+            crypto: vec![Provider::CoinPaprika, Provider::CoinGecko],
+            fiat: vec![Provider::Frankfurter],
+        }
+    }
+}
+
 impl Config {
     pub fn read(path: &Path) -> Result<Self, String> {
         let text = match fs::read_to_string(path) {
@@ -77,6 +96,25 @@ impl Config {
             Err(e) => return Err(format!("config.toml: {e}")),
         };
         let config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;
+        let crypto = &config.providers.crypto;
+        if crypto.is_empty()
+            || crypto
+                .iter()
+                .enumerate()
+                .any(|(i, p)| *p == Provider::Frankfurter || crypto[..i].contains(p))
+        {
+            return Err("config.toml: providers.crypto expects unique entries from coinpaprika and coingecko".into());
+        }
+        if config.providers.fiat != [Provider::Frankfurter] {
+            return Err("config.toml: providers.fiat only supports frankfurter".into());
+        }
+        if !config
+            .coingecko
+            .iter()
+            .all(|(id, gecko)| valid_id(id) && valid_id(gecko))
+        {
+            return Err("config.toml: invalid provider ID in [coingecko]".into());
+        }
         if config.network.timeout == 0 {
             return Err("config.toml: network.timeout must be positive".into());
         }

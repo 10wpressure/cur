@@ -125,3 +125,42 @@ echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":200}}}'
         assert!(home.run("1 btc usd", false).contains("config.toml"));
     }
 }
+
+#[test]
+fn cold_start_and_provider_selection() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Home::new("providers");
+    let curl = home.0.join("curl");
+    fs::write(
+        &curl,
+        r#"#!/bin/sh
+for url do :; done
+case "$url" in
+  *coingecko.com/*ids=bitcoin\&vs_currencies=usd) echo '{"bitcoin":{"usd":50000}}' ;;
+  *) exit 1 ;;
+esac
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
+    home.config(include_str!("../config.example.toml"));
+    assert!(
+        home.run("1 btc usd", true)
+            .contains("50000 USD · CoinGecko")
+    );
+    home.config("[overrides]\nBTC='eth-ethereum'");
+    home.run("0 btc usd", false);
+    home.seed("coins.json", COINS);
+    home.config("[providers]\ncrypto=['coinpaprika']\n[overrides]\nBTC='btc-bitcoin'");
+    home.run("1 btc usd", false);
+    for bad in [
+        "[providers]\ncrypto=[]",
+        "[providers]\ncrypto=['frankfurter']",
+        "[providers]\nfiat=['coinpaprika']",
+        "[providers]\ncrypto=['coingecko','coingecko']",
+        "[coingecko]\nbtc-bitcoin='../bad'",
+    ] {
+        home.config(bad);
+        assert!(home.run("1 btc usd", false).contains("config.toml"));
+    }
+}
