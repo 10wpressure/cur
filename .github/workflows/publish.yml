@@ -1,0 +1,103 @@
+name: Publish cur
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Signed release tag (vX.Y.Z)
+        required: true
+        type: string
+      publish:
+        description: Publish to crates.io and make the GitHub draft public
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-cur-cli
+
+jobs:
+  verify:
+    if: github.repository == '10wpressure/cur' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+    steps:
+      - name: Check the signed tag and completed release build
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          tag=$(gh api "$repo/git/ref/tags/$TAG" --jq '.object.sha')
+          sha=$(gh api "$repo/git/tags/$tag" |
+            jq -er --arg tag "$TAG" 'select(.verification.verified and .tag == $tag and .object.type == "commit") | .object.sha')
+          test "$(gh api "$repo/compare/$sha...$GITHUB_SHA" --jq '.merge_base_commit.sha')" = "$sha"
+          gh api "$repo/actions/workflows/release.yml/runs?event=push&head_sha=$sha&status=success" |
+            jq -e --arg tag "$TAG" 'any(.workflow_runs[]; .head_branch == $tag)'
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.tag.outputs.sha }}
+          persist-credentials: false
+      - name: Verify crate name, version and packaged build
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(cargo metadata --no-deps --locked --format-version 1 |
+            jq -er '.packages[] | select(.name == "cur-cli") | .version')
+          test "$TAG" = "v$version"
+          cargo package --locked -p cur-cli
+
+  registry:
+    needs: verify
+    runs-on: ubuntu-24.04
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Confirm temporary credentials
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: test -n "$CARGO_REGISTRY_TOKEN"
+      - name: Upload the verified crate
+        if: inputs.publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        # The unprivileged verify job already compiled the packaged sources.
+        run: cargo publish --locked --no-verify --registry crates-io -p cur-cli
+
+  release:
+    if: inputs.publish
+    needs: [verify, registry]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the GitHub draft for the same commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          tag=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq '.object.sha')
+          test "$(gh api "repos/$GH_REPO/git/tags/$tag" --jq '.object.sha')" = "$SHA"
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release edit "$TAG" --draft=false

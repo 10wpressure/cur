@@ -1,9 +1,20 @@
 [package]
-name = "cur"
-version = "0.1.0"
+name = "cur-cli"
+version = "0.1.1"
 edition = "2024"
 description = "Convert fiat currencies and cryptocurrencies from the command line"
+repository = "https://github.com/10wpressure/cur"
 license = "MIT OR Apache-2.0"
+keywords = ["cli", "currency", "converter", "crypto", "exchange-rates"]
+categories = ["command-line-utilities"]
+include = [
+    "/src/**/*.rs", "/src/providers/coingecko.toml", "/tests/cli.rs",
+    "/config.example.toml", "/README.md", "/LICENSE-APACHE", "/LICENSE-MIT",
+]
+
+[[bin]]
+name = "cur"
+path = "src/main.rs"
 
 [dependencies]
 serde_json = "1"

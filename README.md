@@ -50,6 +50,19 @@ If your shell can't find `cur`, add this line to your shell profile.
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
+### Install with Cargo
+
+Install the [`cur-cli` crate](https://crates.io/crates/cur-cli) for the CLI alone.
+The executable is named `cur`. Keep `curl` on your `PATH`.
+
+```sh
+cargo install cur-cli --locked
+cur --version
+```
+
+Cargo leaves launcher settings and configuration files untouched. Use the
+archive or the source installer for automatic launcher setup.
+
 ### Build from source
 
 With Rust, Cargo, a system linker and `curl`, run the same `./install.sh`
