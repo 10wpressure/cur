@@ -23,6 +23,9 @@ You need a Rust toolchain with Cargo, a system linker, and `curl` on your
 ./install.sh
 ```
 
+On macOS, use [`./install.sh --vorssaint`](#vorssaint) to also register a
+Command Bar shortcut. The default installer leaves launcher settings alone.
+
 The installer builds `~/.local/bin/cur`, creates the [config](#configuration)
 only if missing, refreshes both catalogs, and runs `cur 100 usd btc`.
 The last two steps need internet access. Rerun the installer to upgrade.
@@ -100,10 +103,29 @@ rate may be older.
 ### Vorssaint
 
 I use `cur` in the [Vorssaint](https://github.com/vorssaint/vorssaint-utils) Command Bar.
-In Settings, open **Command Bar → Your Shortcuts → Add Shortcut → Script**.
-Name the shortcut `cur`, select `~/.local/bin/cur`, and leave both options unchecked.
-Type `cur 0.5 btc eur` and press Return to copy the result. After editing the
-config, reopen the Command Bar to clear its cached result for the same query.
+Quit Vorssaint before adding the shortcut for the first time. Run one of
+these commands from the project directory, then reopen Vorssaint.
+
+```sh
+./install.sh --vorssaint
+make install-vorssaint
+mise run install-vorssaint
+just install-vorssaint
+```
+
+Type `cur 0.5 btc eur` in the Command Bar and press Return to copy the result.
+The Command Bar must be enabled. The installer leaves global hotkeys alone.
+
+The [registration script](integrations/vorssaint/install.swift) uses Swift
+from the Xcode Command Line Tools and the shortcut format in
+[Vorssaint 3.4.7](https://github.com/vorssaint/vorssaint-utils/blob/v3.4.7/Sources/Vorssaint/Services/CommandBar/CommandBarLinks.swift).
+It adds `cur` to `commandBarLinks` once. If another shortcut already uses
+that name, registration stops without replacing it.
+
+For manual setup, open **Settings → Command Bar → Your Shortcuts → Add Shortcut → Script**.
+Name it `cur`, select `~/.local/bin/cur`, and leave both options unchecked.
+After editing the currency config, reopen the Command Bar to clear its
+cached result for the same query.
 
 ### Raycast
 

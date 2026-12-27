@@ -4,3 +4,7 @@ rust = "latest"
 [tasks.install]
 description = "Install cur, refresh the catalogs, and test a conversion"
 run = "./install.sh"
+
+[tasks.install-vorssaint]
+description = "Install cur and register it in the Vorssaint Command Bar"
+run = "./install.sh --vorssaint"
