@@ -1,0 +1,31 @@
+# Resolve aliases before applying overrides to the target symbol.
+[aliases]
+XBT = "BTC"
+RUR = "RUB"
+# CoinPaprika uses TON for Tokamak Network. Here TON refers to the former Toncoin.
+TON = "GRAM"
+
+[overrides]
+# Use the exact CoinPaprika ID from cur search <symbol>.
+BTC = "btc-bitcoin"
+ETH = "eth-ethereum"
+USDT = "usdt-tether"
+GRAM = "toncoin-the-open-network"
+USDC = "usdc-usd-coin"
+XRP = "xrp-xrp"
+SOL = "sol-solana"
+ZEC = "zec-zcash"
+USDS = "usds-usds"
+WETH = "weth-weth"
+LTC = "ltc-litecoin"
+SHIB = "shib-shiba-inu"
+DOT = "dot-polkadot"
+ATOM = "atom-cosmos"
+
+# Keep the original fiat mappings for symbols also used by crypto assets.
+BOB = "fiat:BOB"
+MNT = "fiat:MNT"
+RON = "fiat:RON"
+SOS = "fiat:SOS"
+SCR = "fiat:SCR"
+LKR = "fiat:LKR"

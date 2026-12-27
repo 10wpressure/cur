@@ -10,6 +10,9 @@ Install Rust, then run these commands from the project directory.
 
 ```sh
 cargo install --locked --path . --root "$HOME/.local"
+mkdir -p "$HOME/.config/vorssaint-cur"
+cp -n config.example.toml "$HOME/.config/vorssaint-cur/config.toml"
+"$HOME/.local/bin/cur" update
 "$HOME/.local/bin/cur" '100 usd btc'
 ```
 
@@ -17,18 +20,52 @@ In Vorssaint settings, open **Command Bar → Your Shortcuts → Add Shortcut �
 Name the shortcut `cur`, select `~/.local/bin/cur`, and leave both options unchecked.
 To upgrade, replace the executable at the same path.
 
+## Find currencies and resolve conflicts
+
+```sh
+cur search sol    # Search by symbol or ID, with exact matches first.
+cur duplicates    # List shared symbols, including those with overrides.
+cur update        # Refresh both catalogs immediately.
+```
+
+[CoinPaprika](https://docs.coinpaprika.com/api-reference/tickers/get-tickers-for-all-active-coins)
+supplies the coins available through its public API.
+[Frankfurter](https://frankfurter.dev/) supplies currencies and metals.
+Listings change over time. If several assets share a symbol, run `cur search`
+with that symbol and copy the desired ID into the `[overrides]` section of
+`~/.config/vorssaint-cur/config.toml`.
+
+```toml
+[aliases]
+XBT = "BTC"
+
+[overrides]
+SOL = "sol-solana"
+RON = "fiat:RON"
+```
+
+Use uppercase keys. The converter follows aliases first, then checks for an
+explicit ID. Without an override, the symbol must have exactly one match.
+For example, set `RON = "ron-ronin-token"` to select Ronin instead of the
+Romanian leu. A missing or mismatched ID produces an error.
+
+The [example configuration](config.example.toml) maps `TON` to `GRAM`
+(formerly Toncoin). CoinPaprika uses `TON` for Tokamak Network.
+
+The configuration file is optional. The converter reads it on every run
+and never writes to it. After editing it, reopen the Command Bar to clear
+Vorssaint's cached result for the same query.
+
 ## Rates and caching
 
-The converter estimates values using USD cross rates. It sends currency codes
-to [CoinPaprika](https://docs.coinpaprika.com/) and [Frankfurter](https://frankfurter.dev/).
-The amount stays on your Mac. USDT has its own quote.
+The converter estimates values using USD cross rates. USDT has its own quote.
+Only catalog and rate requests go to the providers. The amount stays on your Mac.
 
-The `COINS` and `FIAT` lists in [src/main.rs](src/main.rs) define the supported
-assets. Each coin has an explicit CoinPaprika ID. Before adding a coin,
-check that its symbol is unique across both lists.
+The first run requires a network connection. The converter stores `currencies.json`
+and `coins.json` in `~/Library/Caches/vorssaint-cur/` and refreshes each on the
+first request after 24 hours. Quotes in `rates/` refresh on demand after five
+minutes for crypto or six hours for currencies and metals.
 
-The converter caches quotes in `~/Library/Caches/vorssaint-cur/` and refreshes
-them on demand after five minutes for crypto or six hours for fiat currencies.
-If a refresh fails, it shows the age of the last saved quote or reports an
-error if no quote is available. Cache age measures time since download.
-The provider's rate may be older.
+If a refresh fails, the converter warns you and uses the last saved catalog
+or quote when available. Cache age measures time since download. The provider's
+rate may be older.

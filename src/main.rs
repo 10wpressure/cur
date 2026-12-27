@@ -1,3 +1,5 @@
+mod catalog;
+use catalog::{Catalog, Config};
 use serde_json::Value;
 use std::{
     env, fs,
@@ -7,39 +9,38 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const USAGE: &str = "Usage: cur 0.5 btc eur";
-const FIAT: &str = "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BHD BIF BMD BND BOB BRL BSD
-BTN BWP BYN BZD CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP
-GEL GHS GIP GMD GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW
-KRW KWD KYD KZT LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD
-NGN NIO NOK NPR NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP
-SLE SOS SRD SSP STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV
-WST XAF XCD XCG XDR XOF XPF YER ZAR ZMW ZWG";
+const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur update";
 
-// Pin IDs because several unrelated tokens can share a ticker.
-const COINS: &str = "btc-bitcoin eth-ethereum usdt-tether usdc-usd-coin bnb-binance-coin xrp-xrp
-sol-solana trx-tron hype-hyperliquid zec-zcash doge-dogecoin xmr-monero usds-usds link-chainlink
-wbtc-wrapped-bitcoin ada-cardano usde-ethena-usde dai-dai xlm-stellar bch-bitcoin-cash weth-weth
-ltc-litecoin near-near-protocol xaut-tether-gold uni-uniswap avax-avalanche sui-sui shib-shiba-inu
-pepe-pepe paxg-pax-gold algo-algorand dot-polkadot icp-internet-computer etc-ethereum-classic
-arb-arbitrum pol-polygon-ecosystem-token fil-filecoin atom-cosmos apt-aptos trump-official-trump
-fdusd-first-digital-usd op-optimism zro-layerzero eos-eos busd-binance-usd";
-
-#[derive(Clone, Copy)]
-enum Asset<'a> {
-    Fiat(&'a str),
-    Coin(&'static str),
+fn download(url: &str) -> Option<Value> {
+    let out = Command::new("/usr/bin/curl")
+        .args([
+            "-qfsS",
+            "--compressed",
+            "--max-time",
+            "2",
+            "--max-filesize",
+            "8388608",
+            url,
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    serde_json::from_slice(&out.stdout).ok()
 }
 
-fn asset(code: &str) -> Result<Asset<'_>, String> {
-    if FIAT.split_whitespace().any(|s| s == code) {
-        return Ok(Asset::Fiat(code));
-    }
-    COINS
-        .split_whitespace()
-        .find(|id| id.split_once('-').unwrap().0.eq_ignore_ascii_case(code))
-        .map(Asset::Coin)
-        .ok_or_else(|| format!("Unknown or ambiguous symbol: {code}"))
+fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&tmp, bytes)?;
+    fs::rename(tmp, path)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Asset<'a> {
+    Fiat(&'a str),
+    Coin(&'a str),
 }
 
 fn positive(v: f64) -> Option<f64> {
@@ -64,14 +65,7 @@ impl Asset<'_> {
             Self::Fiat(code) => format!("https://api.frankfurter.dev/v2/rate/USD/{code}"),
             Self::Coin(id) => format!("https://api.coinpaprika.com/v1/tickers/{id}?quotes=USD"),
         };
-        let out = Command::new("/usr/bin/curl")
-            .args(["-qfsS", "--max-time", "2", "--max-filesize", "65536", &url])
-            .output()
-            .ok()?;
-        if !out.status.success() {
-            return None;
-        }
-        self.usd_price(&serde_json::from_slice(&out.stdout).ok()?)
+        self.usd_price(&download(&url)?)
     }
 
     // USD per unit and age in seconds if refresh failed.
@@ -86,8 +80,14 @@ impl Asset<'_> {
             Self::Fiat(code) => (code, 6 * 3600),
             Self::Coin(id) => (id, 300),
         };
-        let file = dir.join(format!("{key}.json"));
+        let kind = if matches!(self, Self::Coin(_)) {
+            "coin"
+        } else {
+            "fiat"
+        };
+        let file = dir.join("rates").join(format!("{kind}-{key}.json"));
         let cached = fs::read(&file)
+            .or_else(|_| fs::read(dir.join(format!("{key}.json")))) // Cache before rates/ was introduced.
             .ok()
             .and_then(|bytes| serde_json::from_slice::<(u64, f64)>(&bytes).ok())
             .and_then(|(time, price)| Some((positive(price)?, now.checked_sub(time)?)));
@@ -99,11 +99,7 @@ impl Asset<'_> {
         let Some(price) = fetch(self) else {
             return cached.ok_or_else(|| format!("No live or cached rate for {key}"));
         };
-        let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-        if let Err(err) = fs::create_dir_all(dir)
-            .and_then(|_| fs::write(&tmp, format!("[{now},{price}]")))
-            .and_then(|_| fs::rename(&tmp, &file))
-        {
+        if let Err(err) = save(&file, format!("[{now},{price}]").as_bytes()) {
             eprintln!("Could not cache the rate for {key}: {err}");
         }
         Ok((price, 0))
@@ -125,11 +121,8 @@ fn number(n: f64, fiat: bool) -> String {
         .to_owned()
 }
 
-fn convert(input: &str, dir: &Path, now: u64) -> Result<String, String> {
-    let mut parts = input.split_whitespace();
-    let (Some(raw), Some(from), Some(to), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
+fn convert(words: &[&str], dir: &Path, now: u64, catalog: &Catalog) -> Result<String, String> {
+    let &[raw, from, to] = words else {
         return Err(USAGE.into());
     };
     let amount = raw.replace(',', ".").parse::<f64>().map_err(|_| USAGE)?;
@@ -137,13 +130,13 @@ fn convert(input: &str, dir: &Path, now: u64) -> Result<String, String> {
         || amount < 0.
         || ![from, to]
             .iter()
-            .all(|s| s.len() <= 10 && s.bytes().all(|b| b.is_ascii_alphanumeric()))
+            .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
     {
         return Err(USAGE.into());
     }
     let (from, to) = (from.to_ascii_uppercase(), to.to_ascii_uppercase());
-    let (src, dst) = (asset(&from)?, asset(&to)?);
-    if from == to || amount == 0. {
+    let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
+    if src == dst || amount == 0. {
         return Ok(format!("{raw} {from} = {amount} {to}"));
     }
     let (a, b) = thread::scope(|s| {
@@ -162,18 +155,50 @@ fn convert(input: &str, dir: &Path, now: u64) -> Result<String, String> {
     Ok(line)
 }
 
+fn run(input: &str, home: &Path, now: u64) -> Result<String, String> {
+    let dir = home.join("Library/Caches/vorssaint-cur");
+    let config = Config::read(&home.join(".config/vorssaint-cur/config.toml"))?;
+    let words: Vec<_> = input.split_whitespace().collect();
+    let force = matches!(words.as_slice(), ["update"]);
+    if !matches!(
+        words.as_slice(),
+        ["update"] | ["duplicates"] | ["search", _] | [_, _, _]
+    ) {
+        return Err(USAGE.into());
+    }
+    let catalog = Catalog::open(&dir, now, force, config)?;
+    let mut output = match words.as_slice() {
+        ["update"] => format!("Catalogs updated · {} symbols", catalog.entries.len()),
+        ["duplicates"] => catalog.list(None),
+        ["search", query] => catalog.list(Some(&query.to_ascii_uppercase())),
+        _ => convert(&words, &dir, now, &catalog)?,
+    };
+    if catalog.stale {
+        if force {
+            return Err("Catalog refresh incomplete. Using cached data.".into());
+        }
+        output.push_str(" · using stale catalog data");
+    }
+    Ok(output)
+}
+
 fn main() {
     let input = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let Some(home) = env::home_dir() else {
         println!("Home directory unavailable");
         return;
     };
-    let dir = home.join("Library/Caches/vorssaint-cur");
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    println!("{}", convert(&input, &dir, now).unwrap_or_else(|msg| msg));
+    match run(&input, &home, now) {
+        Ok(text) => println!("{text}"),
+        Err(msg) => {
+            println!("{msg}");
+            std::process::exit(1);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -183,8 +208,8 @@ mod tests {
 
     #[test]
     fn provider_quotes_are_usd_per_unit() {
-        let rub = asset("RUB").unwrap();
-        let sol = asset("SOL").unwrap();
+        let rub = Asset::Fiat("RUB");
+        let sol = Asset::Coin("sol-solana");
         assert_eq!(
             rub.usd_price(&json!({"base":"USD","quote":"RUB","rate":80})),
             Some(0.0125)
@@ -201,13 +226,29 @@ mod tests {
             sol.usd_price(&json!({"id":"sol-binance-peg-sol","quotes":{"USD":{"price":14}}})),
             None
         );
-        assert!(asset("TON").is_err());
     }
 
     #[test]
     fn conversion_and_cache() {
         let dir = env::temp_dir().join(format!("cur-test-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
+        let mut catalog = Catalog::default();
+        for id in [
+            "btc-bitcoin",
+            "eth-ethereum",
+            "usdt-tether",
+            "xmr-monero",
+            "fiat:USD",
+            "fiat:RUB",
+            "fiat:EUR",
+        ] {
+            let symbol = id
+                .strip_prefix("fiat:")
+                .unwrap_or_else(|| id.split('-').next().unwrap());
+            catalog
+                .entries
+                .insert(symbol.to_ascii_uppercase(), vec![id.into()]);
+        }
         for (code, price) in [
             ("BTC", 50000.),
             ("ETH", 2000.),
@@ -215,12 +256,21 @@ mod tests {
             ("RUB", 0.0125),
             ("EUR", 0.8),
         ] {
-            asset(code)
+            catalog
+                .resolve(code)
                 .unwrap()
                 .quote(&dir, 100, |_| Some(price))
                 .unwrap();
         }
-        let run = |s| convert(s, &dir, 101).unwrap();
+        let check = |s: &str| {
+            convert(
+                &s.split_whitespace().collect::<Vec<_>>(),
+                &dir,
+                101,
+                &catalog,
+            )
+        };
+        let run = |s| check(s).unwrap();
         assert_eq!(run("0.5 btc eur"), "0.5 BTC ≈ 31250 EUR");
         assert_eq!(run("500 usdt RUB"), "500 USDT ≈ 39600 RUB");
         assert_eq!(run("100 usd btc"), "100 USD ≈ 0.002 BTC");
@@ -235,10 +285,10 @@ mod tests {
             "1 xxxx usd",
             "1 usd rub extra",
         ] {
-            assert!(convert(bad, &dir, 101).is_err());
+            assert!(check(bad).is_err());
         }
         for (code, ttl) in [("BTC", 300), ("EUR", 21600)] {
-            let asset = asset(code).unwrap();
+            let asset = catalog.resolve(code).unwrap();
             let fresh = asset
                 .quote(&dir, 99 + ttl, |_| panic!("unexpected fetch"))
                 .unwrap();
@@ -248,7 +298,13 @@ mod tests {
             );
             assert_eq!(asset.quote(&dir, 101 + ttl, |_| Some(3.)).unwrap(), (3., 0));
         }
-        assert!(asset("XMR").unwrap().quote(&dir, 101, |_| None).is_err());
+        assert!(
+            catalog
+                .resolve("XMR")
+                .unwrap()
+                .quote(&dir, 101, |_| None)
+                .is_err()
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }
