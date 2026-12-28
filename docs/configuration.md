@@ -5,11 +5,10 @@ If `XDG_CONFIG_HOME` is an absolute path, the installer and CLI use
 `$XDG_CONFIG_HOME/cur/config.toml` instead. The file is optional and
 `cur` reads it on every run.
 
-The [installer](installation.md#release-archives) copies the
-[example configuration](../config.example.toml) if the file is missing.
-If you installed through a package manager, you can create the file yourself.
-Settings you omit use their defaults. The example's aliases and overrides
-apply only when you include them in your config.
+Without a file, `cur` uses the bundled [example configuration](../config.example.toml).
+The [installer](installation.md#release-archives) copies it only if missing.
+An existing file defines the entire set of aliases and overrides, even if
+empty. Start from the example to keep its mappings when changing other settings.
 
 ## Resolve a shared symbol
 
@@ -36,8 +35,9 @@ explicit ID. Without an override, the symbol must have exactly one match.
 For example, set `RON = "ron-ronin-token"` to select Ronin instead of the
 Romanian leu. A missing or mismatched ID produces an error.
 
-The [example configuration](../config.example.toml) maps `TON` to `GRAM`
-(formerly Toncoin). CoinPaprika uses `TON` for Tokamak Network.
+By default `TON` maps to `GRAM` (formerly Toncoin), `XBT` to `BTC` and
+`SOL` to Solana. To select Tokamak Network, remove the `TON` alias and
+set `TON = "ton-tokamak-network"` under `[overrides]`.
 
 ## Rates and providers
 
@@ -59,8 +59,9 @@ fiat = ["frankfurter"]
 btc-bitcoin = "bitcoin"
 ```
 
-For each asset, `cur` checks the first provider's cache and tries that API
-if needed. It then tries the next provider on a failed or invalid response.
+For each asset, `cur` checks the enabled providers' caches in order. Only
+if none has a fresh quote does it try their APIs in the same order. A fresh
+fallback quote can delay retrying the first API until the quote expires.
 If all fail, it uses the most recent cached quote among the configured
 providers and reports its age. Each provider has its own cache.
 Set `crypto = ["coinpaprika"]` to turn off fallback, or reverse the order
@@ -115,3 +116,8 @@ remaining catalog and flags the missing one. USD remains available as the
 base currency. Search results and duplicate detection then cover only the
 available data. A configured override must still match. `cur update` fails
 unless both catalogs refresh.
+
+When a catalog is missing, `BOB`, `LKR`, `MNT`, `RON`, `SCR`, `SOS` and `SYP`
+require a matching override because fiat and crypto assets have shared
+these symbols. This safeguard covers known overlaps only. Pin any other
+shared symbols you use, since a missing catalog can hide new conflicts.

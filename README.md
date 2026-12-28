@@ -76,12 +76,13 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
 
 ## Configuration
 
-Run `cur search ron` to see why RON can refer to more than one asset.
-To select the Romanian leu, add this entry to `~/.config/cur/config.toml`.
+Without a config file, `cur` uses the [bundled mappings](https://github.com/10wpressure/cur/blob/master/config.example.toml).
+These select the Romanian leu for RON and GRAM for TON. Run `cur search ron`
+to see the choices. To select Ronin, edit `~/.config/cur/config.toml`.
 
 ```toml
 [overrides]
-RON = "fiat:RON"
+RON = "ron-ronin-token"
 ```
 
 Read the [configuration guide](https://github.com/10wpressure/cur/blob/master/docs/configuration.md)

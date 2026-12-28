@@ -92,7 +92,9 @@ impl Config {
     pub fn read(path: &Path) -> Result<Self, String> {
         let text = match fs::read_to_string(path) {
             Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                include_str!("../config.example.toml").to_owned()
+            }
             Err(e) => return Err(format!("config.toml: {e}")),
         };
         let config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;

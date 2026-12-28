@@ -51,6 +51,7 @@ impl Asset<'_> {
             Self::Coin(id) => (id, config.cache.crypto_ttl, &config.providers.crypto),
         };
         let mut fallback: Option<Quote> = None;
+        let mut requests = Vec::with_capacity(providers.len());
         for &provider in providers {
             let (kind, id) = match provider {
                 Provider::Frankfurter => ("fiat", key),
@@ -88,6 +89,9 @@ impl Asset<'_> {
                     fallback = Some(quote);
                 }
             }
+            requests.push((provider, id, file));
+        }
+        for (provider, id, file) in requests {
             if let Some(usd_price) = fetch(provider, id).and_then(positive) {
                 if let Err(err) = save(&file, format!("[{now},{usd_price}]").as_bytes()) {
                     eprintln!("Could not cache the rate for {id}: {err}");
@@ -170,21 +174,44 @@ mod tests {
             ]
         );
         assert_eq!(quote.provider, Some(CoinGecko));
+        for now in [101, 102] {
+            let hit = btc
+                .quote_with(&dir, now, &cfg, |_, _| panic!("fresh fallback"))
+                .unwrap();
+            assert_eq!(
+                (hit.provider, hit.age_seconds, hit.stale),
+                (Some(CoinGecko), now - 100, false)
+            );
+        }
+        cfg.providers.crypto = vec![CoinPaprika];
+        assert!(btc.quote_with(&dir, 102, &cfg, |_, _| None).is_err());
+        cfg.providers.crypto.push(CoinGecko);
+        cfg.cache.crypto_ttl = 0;
         assert_eq!(
-            btc.quote_with(&dir, 101, &cfg, |_, _| Some(3.))
+            btc.quote_with(&dir, 103, &cfg, |_, _| Some(3.))
                 .unwrap()
                 .provider,
             Some(CoinPaprika)
         );
+        cfg.cache.crypto_ttl = 300;
+        assert_eq!(
+            btc.quote_with(&dir, 104, &cfg, |_, _| panic!())
+                .unwrap()
+                .usd_price,
+            3.
+        );
         cfg.providers.crypto.reverse();
         assert_eq!(
-            btc.quote_with(&dir, 102, &cfg, |_, _| panic!())
+            btc.quote_with(&dir, 104, &cfg, |_, _| panic!())
                 .unwrap()
                 .usd_price,
             2.
         );
         let stale = btc.quote_with(&dir, 500, &cfg, |_, _| None).unwrap();
-        assert_eq!((stale.usd_price, stale.age_seconds), (3., 399));
+        assert_eq!(
+            (stale.usd_price, stale.age_seconds, stale.stale),
+            (3., 397, true)
+        );
         cfg.providers.crypto = vec![CoinGecko];
         assert!(
             Asset::Coin("btc-bobby-the-cat")

@@ -2,7 +2,7 @@
 rust = "latest"
 
 [tasks.install]
-description = "Install cur, refresh the catalogs, and test a conversion"
+description = "Build and install cur"
 run = "./install.sh"
 
 [tasks.install-all]

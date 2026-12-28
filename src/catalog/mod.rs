@@ -9,6 +9,7 @@ pub struct Catalog {
     pub config: Config,
     pub entries: BTreeMap<String, Vec<String>>,
     pub warnings: Vec<String>,
+    incomplete: bool,
 }
 
 impl Catalog {
@@ -29,6 +30,17 @@ impl Catalog {
         let id = match self.config.overrides.get(&code) {
             Some(id) if ids.contains(id) => id,
             Some(id) => return Err(format!("config.toml: {id} not found for {code}")),
+            // shortcut: known fiat/coin collisions only, expand when new overlaps are confirmed.
+            None if self.incomplete
+                && matches!(
+                    code.as_str(),
+                    "BOB" | "LKR" | "MNT" | "RON" | "SCR" | "SOS" | "SYP"
+                ) =>
+            {
+                return Err(format!(
+                    "Ambiguous symbol {code} with incomplete catalogs. Run cur search {code} and set [overrides] in config.toml"
+                ));
+            }
             None if ids.len() == 1 => &ids[0],
             None => {
                 return Err(format!("Ambiguous symbol {code}. Run cur search {code}"));
@@ -160,6 +172,7 @@ mod tests {
         })
         .unwrap();
         let read = || Catalog::open(&dir, 1, false, Config::read(&file).unwrap()).unwrap();
+        fs::write(&file, "").unwrap();
         let catalog = read();
         assert!(catalog.resolve("RON").is_err());
         assert!(

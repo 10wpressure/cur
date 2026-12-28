@@ -9,7 +9,8 @@ fetch your first rates. The first conversion needs internet access.
 
 Homebrew and mise use the binaries listed under [Release archives](#release-archives).
 Cargo compiles the CLI. These methods leave launcher settings and your
-[configuration](configuration.md) untouched.
+[configuration](configuration.md) untouched. Without a config file the CLI
+uses the same mappings as a fresh archive or source install.
 
 ### Homebrew
 
@@ -103,8 +104,9 @@ cd cur
 ```
 
 The source installer accepts the same [flags](#release-archives) as the
-archive installer. It also refreshes both catalogs and runs `cur 100 usd btc`
-over the network. To build just the executable without installing it,
+archive installer. Neither installer contacts rate providers. Cargo may need
+to download dependencies. Run `cur update` to refresh both catalogs explicitly.
+To build just the executable without installing it,
 run `cargo build --release --locked`. The binary is `target/release/cur`.
 
 If you use a task runner, pick one of these shortcuts to the same installer.

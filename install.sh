@@ -71,7 +71,3 @@ if "$raycast"; then
 fi
 
 echo "Installed $bin/cur"
-if [ -f Cargo.toml ]; then
-    "$bin/cur" update
-    "$bin/cur" '100 usd btc'
-fi

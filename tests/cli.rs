@@ -24,6 +24,17 @@ impl Home {
         fs::write(self.0.join(".config/cur/config.toml"), text).unwrap();
     }
 
+    fn track_requests(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        let curl = self.0.join("curl");
+        fs::write(
+            &curl,
+            "#!/bin/sh\necho request >> \"$HOME/requests\"\nexit 1\n",
+        )
+        .unwrap();
+        fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     fn seed(&self, file: &str, payload: &str) {
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
         fs::write(self.cache().join(file), format!("[{now},{payload}]")).unwrap();
@@ -66,6 +77,116 @@ fn help_and_version_need_no_config_or_network() {
             format!("cur {}", env!("CARGO_PKG_VERSION"))
         );
     }
+}
+
+#[test]
+fn invalid_input_never_loads_catalogs() {
+    let home = Home::new("invalid");
+    home.track_requests();
+    for amount in ["abc", "-1", "NaN", "inf", "1e999"] {
+        let query = format!("{amount} usd btc");
+        let error = home.run(&query, false);
+        assert!(error.contains("Invalid amount"));
+        let json: serde_json::Value =
+            serde_json::from_str(&home.run(&format!("--json {query}"), false)).unwrap();
+        assert_eq!(json["error"], error);
+    }
+    home.run(&format!("1 {} usd", "x".repeat(65)), false);
+    assert!(!home.0.join("requests").exists());
+    home.run("1 xyz usd", false);
+    assert!(home.0.join("requests").exists());
+}
+
+#[test]
+fn bundled_and_installed_mappings_agree() {
+    let home = Home::new("defaults");
+    home.seed("currencies.json", FIAT);
+    home.seed("rates/coingecko-bitcoin.json", "23");
+    for (id, price) in [
+        ("ton-tokamak-network", "2"),
+        ("toncoin-the-open-network", "7"),
+        ("sol-solana", "11"),
+    ] {
+        home.seed(&format!("rates/coin-{id}.json"), price);
+    }
+    for installed in [false, true] {
+        if installed {
+            home.config(include_str!("../config.example.toml"));
+        }
+        assert!(home.run("1 btc usd", true).contains("23 USD · CoinGecko"));
+        home.seed(
+            "coins.json",
+            r#"[
+            {"symbol":"TON","id":"ton-tokamak-network"},
+            {"symbol":"GRAM","id":"toncoin-the-open-network"},
+            {"symbol":"SOL","id":"sol-other"},{"symbol":"SOL","id":"sol-solana"},
+            {"symbol":"BTC","id":"btc-bitcoin"}]"#,
+        );
+        for (symbol, price) in [("TON", 7.), ("GRAM", 7.), ("SOL", 11.), ("XBT", 23.)] {
+            let query = format!("1 {symbol} usd");
+            assert!(home.run(&query, true).contains(&format!("≈ {price} USD")));
+            let json: serde_json::Value =
+                serde_json::from_str(&home.run(&format!("--json {query}"), true)).unwrap();
+            assert_eq!(json["result"], price);
+        }
+        if !installed {
+            assert!(!home.0.join(".config/cur/config.toml").exists());
+            fs::remove_file(home.cache().join("coins.json")).unwrap();
+        }
+    }
+    home.config("[overrides]\nTON='ton-tokamak-network'");
+    assert_eq!(home.run("1 ton usd", true), "1 TON ≈ 2 USD");
+}
+
+#[test]
+fn shared_symbols_require_a_choice_even_on_cold_start() {
+    for (fiat, coins) in [(true, false), (false, true), (true, true)] {
+        let home = Home::new("overlap");
+        if fiat {
+            home.seed(
+                "currencies.json",
+                r#"[{"symbol":"USD","id":"fiat:USD"},{"symbol":"SYP","id":"fiat:SYP"}]"#,
+            );
+            home.seed("rates/fiat-SYP.json", "0.2");
+        }
+        if coins {
+            home.seed("coins.json", r#"[{"symbol":"SYP","id":"syp-sypool"}]"#);
+            home.seed("rates/coin-syp-sypool.json", "3");
+        }
+        for query in ["1 syp usd", "1 usd syp"] {
+            let error = home.run(query, false);
+            assert!(error.contains("Ambiguous symbol SYP"));
+            let json: serde_json::Value =
+                serde_json::from_str(&home.run(&format!("--json {query}"), false)).unwrap();
+            assert_eq!(json["error"], error);
+        }
+        for (id, available, price) in [("fiat:SYP", fiat, "0.2"), ("syp-sypool", coins, "3")] {
+            home.config(&format!("[overrides]\nSYP='{id}'"));
+            let line = home.run("1 syp usd", available);
+            if available {
+                assert!(line.contains(&format!("≈ {price} USD")));
+            } else {
+                assert!(line.contains(id));
+            }
+        }
+    }
+}
+
+#[test]
+fn fresh_fallback_skips_network_even_with_expired_primary() {
+    let home = Home::new("cache-first");
+    home.track_requests();
+    home.seed("currencies.json", FIAT);
+    home.seed("coins.json", COINS);
+    home.seed("rates/coingecko-bitcoin.json", "23");
+    fs::write(home.cache().join("rates/coin-btc-bitcoin.json"), "[0,17]").unwrap();
+    for amount in [1, 2] {
+        assert_eq!(
+            home.run(&format!("{amount} btc usd"), true),
+            format!("{amount} BTC ≈ {} USD · CoinGecko", amount * 23)
+        );
+    }
+    assert!(!home.0.join("requests").exists());
 }
 
 #[test]

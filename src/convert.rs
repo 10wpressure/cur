@@ -34,25 +34,48 @@ pub struct Conversion {
     pub text: String,
 }
 
+pub struct Query<'a> {
+    raw: &'a str,
+    amount: f64,
+    from: String,
+    to: String,
+}
+
+pub fn parse<'a>(words: &[&'a str]) -> Result<Query<'a>, String> {
+    let &[raw, from, to] = words else {
+        return Err(USAGE.into());
+    };
+    let amount = raw
+        .replace(',', ".")
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite() && *n >= 0.)
+        .ok_or("Invalid amount. Enter a finite, non-negative number")?;
+    if ![from, to]
+        .iter()
+        .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+    {
+        return Err(USAGE.into());
+    }
+    Ok(Query {
+        raw,
+        amount,
+        from: from.to_ascii_uppercase(),
+        to: to.to_ascii_uppercase(),
+    })
+}
+
 pub fn convert(
-    words: &[&str],
+    Query {
+        raw,
+        amount,
+        from,
+        to,
+    }: Query<'_>,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
 ) -> Result<Conversion, String> {
-    let &[raw, from, to] = words else {
-        return Err(USAGE.into());
-    };
-    let amount = raw.replace(',', ".").parse::<f64>().map_err(|_| USAGE)?;
-    if !amount.is_finite()
-        || amount < 0.
-        || ![from, to]
-            .iter()
-            .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
-    {
-        return Err(USAGE.into());
-    }
-    let (from, to) = (from.to_ascii_uppercase(), to.to_ascii_uppercase());
     let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
     if src == dst || amount == 0. {
         return Ok(Conversion {
@@ -140,7 +163,7 @@ mod tests {
         }
         let check = |s: &str| {
             convert(
-                &s.split_whitespace().collect::<Vec<_>>(),
+                parse(&s.split_whitespace().collect::<Vec<_>>())?,
                 &dir,
                 101,
                 &catalog,

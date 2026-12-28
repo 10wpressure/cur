@@ -62,41 +62,39 @@ impl<T: Serialize> Response<'_, T> {
 }
 
 fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, String> {
-    if !matches!(
-        words,
-        ["update"] | ["duplicates"] | ["search", _] | [_, _, _]
-    ) {
-        return Err(USAGE.into());
-    }
     let dir = config::cache_dir(home);
-    let config = Config::read(&config::config_file(home))?;
-    let catalog = Catalog::open(&dir, now, words == ["update"], config)?;
-    let warnings = &catalog.warnings;
+    let open = |force| Catalog::open(&dir, now, force, Config::read(&config::config_file(home))?);
     match words {
         ["update"] => {
+            let catalog = open(true)?;
             let symbols = catalog.entries.len();
             Response {
                 command: "update",
-                warnings,
+                warnings: &catalog.warnings,
                 data: json!({"symbols":symbols}),
             }
             .render(json, |_| format!("Catalogs updated · {symbols} symbols"))
         }
         ["duplicates"] | ["search", _] => {
+            let catalog = open(false)?;
             let search = words.get(1).map(|s| s.to_ascii_uppercase());
             Response {
                 command: words[0],
-                warnings,
+                warnings: &catalog.warnings,
                 data: catalog.list(search.as_deref()),
             }
             .render(json, |listing| listing.text())
         }
-        _ => Response {
-            command: "convert",
-            warnings,
-            data: convert(words, &dir, now, &catalog)?,
+        _ => {
+            let query = convert::parse(words)?;
+            let catalog = open(false)?;
+            Response {
+                command: "convert",
+                warnings: &catalog.warnings,
+                data: convert(query, &dir, now, &catalog)?,
+            }
+            .render(json, |conversion| conversion.text)
         }
-        .render(json, |conversion| conversion.text),
     }
 }
 

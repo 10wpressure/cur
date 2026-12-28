@@ -25,6 +25,7 @@ impl Catalog {
         });
         let mut result = Self {
             config,
+            incomplete: fiat.is_err() || coins.is_err(),
             ..Self::default()
         };
         // Only explicitly pinned assets with an exact cross-provider mapping
