@@ -12,8 +12,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 name="cur-$target"
 dir="$tmp/$name"
-mkdir "$dir"
-cp "target/$target/release/cur" install.sh config.example.toml README.md LICENSE-* "$dir/"
+mkdir -p "$dir/bin"
+cp "target/$target/release/cur" "$dir/bin/"
+cp install.sh config.example.toml README.md LICENSE-* "$dir/"
 if [[ $target == aarch64-apple-darwin ]]; then
     mkdir -p "$dir/integrations/"{raycast,vorssaint}
     cp integrations/raycast/cur.sh "$dir/integrations/raycast/"
@@ -33,6 +34,8 @@ COPYFILE_DISABLE=1 tar -czf "$archive" -C "$tmp" "$name"
 mkdir "$tmp/check"
 tar -xzf "$archive" -C "$tmp/check"
 cd "$tmp/check/$name"
+# mise puts this directory on PATH. Keep the installer and helpers out of it.
+test "$(ls -A bin)" = cur
 export HOME="$tmp/test home" XDG_CONFIG_HOME="$tmp/config" PATH=/usr/bin:/bin
 ./install.sh
 test "$("$HOME/.local/bin/cur" --version)" = "cur $version"

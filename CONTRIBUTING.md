@@ -28,3 +28,8 @@ draft manually.
 `10wpressure/cur`, workflow `publish.yml` and the `crates-io` environment
 restricted to the `master` branch. The registry job uses short-lived OIDC
 credentials. No crates.io token is needed in GitHub secrets.
+
+After publication, the [Homebrew tap](https://github.com/10wpressure/homebrew-tap/actions/workflows/cur.yml)
+checks for new stable releases every six hours. Run its workflow on `main`
+to update sooner. Keep the archive names stable and put only `cur` under
+`bin/` so mise can expose the command without adding the installer to `PATH`.

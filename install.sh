@@ -35,7 +35,7 @@ case ${XDG_CONFIG_HOME:-} in
 esac
 config="$config_home/cur"
 
-exe=./cur
+exe=./bin/cur
 if [ -f Cargo.toml ]; then
     cargo build --release --locked --target-dir target
     exe=target/release/cur

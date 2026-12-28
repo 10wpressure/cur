@@ -16,8 +16,30 @@ also pass the full query as one argument, e.g. `cur '0.5 btc eur'`.
 
 ## Install
 
+Homebrew, mise and the release archives install prebuilt binaries for
+Apple Silicon Macs and x86-64 Linux. Keep `curl` on your `PATH`.
+For automatic Vorssaint or Raycast setup, use the [archive installer](#release-archives).
+
+### Homebrew
+
+```sh
+brew install 10wpressure/tap/cur
+cur --version
+```
+
+### mise
+
+```sh
+mise use -g 'github:10wpressure/cur[filter_bins=cur]@0.1.1'
+cur --version
+```
+
+Use `@latest` instead of `@0.1.1` to follow the latest eligible release.
+The filter keeps `install.sh` off your `PATH` with older archives.
+
+### Release archives
+
 Download the archive for your machine from [GitHub Releases](https://github.com/10wpressure/cur/releases).
-You need `curl` on your `PATH`. The prebuilt archives work without Rust.
 
 | Platform | Archive |
 | --- | --- |
