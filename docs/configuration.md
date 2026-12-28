@@ -1,0 +1,117 @@
+# Configuring cur
+
+Edit `~/.config/cur/config.toml` to set your aliases and preferred IDs.
+If `XDG_CONFIG_HOME` is an absolute path, the installer and CLI use
+`$XDG_CONFIG_HOME/cur/config.toml` instead. The file is optional and
+`cur` reads it on every run.
+
+The [installer](installation.md#release-archives) copies the
+[example configuration](../config.example.toml) if the file is missing.
+If you installed through a package manager, you can create the file yourself.
+Settings you omit use their defaults. The example's aliases and overrides
+apply only when you include them in your config.
+
+## Resolve a shared symbol
+
+```sh
+cur search ron
+cur duplicates
+```
+
+Search accepts a symbol or ID and puts exact symbol matches first. The duplicate
+list includes symbols with overrides. For example, RON can mean the Romanian
+leu or the Ronin token. To select the leu and use XBT as an alias for BTC,
+add the following entries. If a section already exists, add the keys there.
+
+```toml
+[aliases]
+XBT = "BTC"
+
+[overrides]
+RON = "fiat:RON"
+```
+
+Use uppercase keys. The converter follows aliases first, then checks for an
+explicit ID. Without an override, the symbol must have exactly one match.
+For example, set `RON = "ron-ronin-token"` to select Ronin instead of the
+Romanian leu. A missing or mismatched ID produces an error.
+
+The [example configuration](../config.example.toml) maps `TON` to `GRAM`
+(formerly Toncoin). CoinPaprika uses `TON` for Tokamak Network.
+
+## Rates and providers
+
+The converter estimates values using USD cross rates. USDT has its own quote.
+Only catalog and rate requests go to the providers. The amount stays on your machine.
+
+[CoinPaprika](https://docs.coinpaprika.com/api-reference/tickers/get-tickers-for-all-active-coins)
+supplies the coins available through its public API.
+[Frankfurter](https://frankfurter.dev/) supplies currencies and metals.
+The default quote providers are listed in order. The example below also
+shows how to map an asset to a CoinGecko ID.
+
+```toml
+[providers]
+crypto = ["coinpaprika", "coingecko"]
+fiat = ["frankfurter"]
+
+[coingecko]
+btc-bitcoin = "bitcoin"
+```
+
+For each asset, `cur` checks the first provider's cache and tries that API
+if needed. It then tries the next provider on a failed or invalid response.
+If all fail, it uses the most recent cached quote among the configured
+providers and reports its age. Each provider has its own cache.
+Set `crypto = ["coinpaprika"]` to turn off fallback, or reverse the order
+to prefer [CoinGecko](https://docs.coingecko.com/reference/simple-price).
+Keyless requests are [rate limited](https://docs.coingecko.com/docs/errors-and-rate-limits).
+
+Catalogs still come from CoinPaprika and Frankfurter. A CoinGecko quote
+requires an exact [ID mapping](../src/providers/coingecko.toml). The optional
+`[coingecko]` table adds or replaces mappings by CoinPaprika ID. Check
+the [CoinGecko ID](https://docs.coingecko.com/demo/reference/coins-list)
+carefully, since unrelated coins can share a symbol. Unmapped assets skip
+CoinGecko. With no coin catalog at all, supported built-in symbol/ID pairs
+explicitly pinned in `[overrides]` can still be used when CoinGecko is enabled.
+
+## Cache and timeouts
+
+Refreshes happen when you run `cur`. There is no background polling.
+`cur update` refreshes both catalogs immediately. Quotes refresh on demand.
+
+| Setting | Default in seconds | Refresh after |
+| --- | ---: | --- |
+| `crypto_ttl` | 300 | 5 minutes |
+| `fiat_ttl` | 21600 | 6 hours for currencies and metals |
+| `catalog_ttl` | 86400 | 24 hours |
+
+```toml
+[cache]
+crypto_ttl = 300
+fiat_ttl = 21600
+catalog_ttl = 86400
+
+[network]
+timeout = 2
+```
+
+Set a TTL to zero to try a refresh on every request while keeping cached
+values for outages. The per-request HTTP timeout must be a positive integer
+in seconds.
+
+On macOS, the cache lives in `~/Library/Caches/cur/`. On Linux, it follows
+the [XDG defaults](https://specifications.freedesktop.org/basedir/latest/),
+using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.
+
+## When a provider is unavailable
+
+If a refresh fails, the converter warns you and uses the last saved catalog
+or quote when available. Cache age measures time since download. The provider's
+rate may be older.
+
+If one catalog is unavailable and has no usable cache, `cur` uses the
+remaining catalog and flags the missing one. USD remains available as the
+base currency. Search results and duplicate detection then cover only the
+available data. A configured override must still match. `cur update` fails
+unless both catalogs refresh.
