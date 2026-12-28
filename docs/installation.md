@@ -25,14 +25,14 @@ example config at `$(brew --prefix cur)/share/cur/config.example.toml`.
 ### mise
 
 ```sh
-mise use -g 'github:10wpressure/cur[filter_bins=cur]@latest'
+mise use -g github:10wpressure/cur@0.1.2
 ```
 
 The [GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html)
-downloads the latest eligible release. The filter keeps `install.sh` off
-your `PATH` with older archives. If mise's minimum release age hides a new
-version, you can pin it explicitly, for example
-`mise use -g 'github:10wpressure/cur[filter_bins=cur]@0.1.1'`.
+also accepts `@latest` for the latest eligible release. Pin the version if
+mise's minimum release age hides a new release. For versions before 0.1.2,
+use `'github:10wpressure/cur[filter_bins=cur]@0.1.1'` to keep `install.sh`
+off your `PATH`.
 
 ### Cargo
 

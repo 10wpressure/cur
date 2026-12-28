@@ -23,7 +23,7 @@ support Apple Silicon Macs and x86-64 Linux with glibc.
 | Method | Command |
 | --- | --- |
 | Homebrew | `brew install 10wpressure/tap/cur` |
-| mise | `mise use -g 'github:10wpressure/cur[filter_bins=cur]@0.1.1'` |
+| mise | `mise use -g github:10wpressure/cur@0.1.2` |
 | Cargo | `cargo install cur-cli --locked` |
 
 For automatic Vorssaint or Raycast setup, download a [release archive](https://github.com/10wpressure/cur/releases/latest).
