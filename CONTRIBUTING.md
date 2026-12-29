@@ -1,7 +1,8 @@
 # Releasing cur
 
 Update the version of `cur-cli` in `Cargo.toml` and `Cargo.lock` on `master`.
-Run `cargo test --locked`, `tests/install-flags.sh` and
+Run `cargo clippy --locked --all-targets -- -D warnings`,
+`cargo test --locked`, `tests/install-flags.sh` and
 `cargo package --list --locked` from a clean checkout. Check the file list
 and run `cargo publish --dry-run --locked --registry crates-io`.
 
@@ -13,9 +14,10 @@ git verify-tag v0.1.2
 git push origin refs/tags/v0.1.2
 ```
 
-The [release workflow](.github/workflows/release.yml) builds and tests both
-archives and creates a draft. Download the files, verify `SHA256SUMS` and
-review the draft notes.
+The [release workflow](.github/workflows/release.yml) runs Clippy, Rust tests
+and installer flag tests on Linux. Each platform builds and checks its own
+archive. The Apple Silicon build also compiles the Swift helper. Download
+both archives from the draft, verify `SHA256SUMS` and review the notes.
 
 Run [Publish cur](https://github.com/10wpressure/cur/actions/workflows/publish.yml)
 from `master` with the signed tag. Leave **publish** unchecked to test packaging
@@ -31,5 +33,7 @@ credentials. No crates.io token is needed in GitHub secrets.
 
 After publication, the [Homebrew tap](https://github.com/10wpressure/homebrew-tap/actions/workflows/cur.yml)
 checks for new stable releases every six hours. Run its workflow on `main`
-to update sooner. Keep the archive names stable and put only `cur` under
-`bin/` so mise can expose the command without adding the installer to `PATH`.
+to update sooner. Automated Homebrew tests run on Linux. Select `full_test`
+to test Homebrew on macOS too. Keep the archive names stable and put only
+`cur` under `bin/` so mise can expose the command without adding the installer
+to `PATH`.
