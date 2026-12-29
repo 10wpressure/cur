@@ -120,6 +120,18 @@ fn valid(rows: &[Entry], coins: bool) -> bool {
     })
 }
 
+const RETRY_SECONDS: u64 = 60;
+
+fn recently_failed(path: &Path, downloaded: u64, now: u64, ttl: u64) -> bool {
+    // A successful download supersedes any earlier failure.
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .is_some_and(|failed| {
+            failed > downloaded && failed <= now && now - failed < ttl.min(RETRY_SECONDS)
+        })
+}
+
 pub(super) fn load(
     dir: &Path,
     coins: bool,
@@ -138,17 +150,27 @@ pub(super) fn load(
         .ok()
         .and_then(|b| serde_json::from_slice::<(u64, Vec<Entry>)>(&b).ok())
         .filter(|(time, entries)| *time <= now && valid(entries, coins));
+    let retry = path.with_extension("retry");
     let fallback = match cached {
         Some((time, rows)) if !force && now - time < ttl => return Ok((rows, false)),
+        Some((time, rows)) if !force && ttl > 0 && recently_failed(&retry, time, now, ttl) => {
+            return Ok((rows, true));
+        }
         other => other,
     };
     let Some(rows) = fetch(url)
         .and_then(|data| parse(&data, coins))
         .filter(|rows| valid(rows, coins))
     else {
-        return fallback
-            .map(|(_, rows)| (rows, true))
-            .ok_or_else(|| format!("No live or cached catalog for {file}"));
+        let (time, rows) =
+            fallback.ok_or_else(|| format!("No live or cached catalog for {file}"))?;
+        if ttl > 0
+            && now - time >= ttl
+            && let Err(err) = save(&retry, now.to_string().as_bytes())
+        {
+            eprintln!("Could not cache the failed refresh for {file}: {err}");
+        }
+        return Ok((rows, true));
     };
     if let Err(err) = save(&path, &serde_json::to_vec(&(now, &rows)).unwrap()) {
         eprintln!("Could not cache {file}: {err}");
@@ -162,8 +184,26 @@ pub(super) fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
-    const TTL: u64 = 37;
+    const TTL: u64 = 120;
     use serde_json::json;
+
+    #[test]
+    fn retry_needs_a_valid_catalog_and_respects_short_lifetimes() {
+        let dir = std::env::temp_dir().join(format!("cur-retry-{}", std::process::id()));
+        let sample = || Some(json!([{"symbol":"ABC", "id":"abc-first"}]));
+        let stale = |now, response| {
+            let (_, stale) = load(&dir, true, now, false, 5, |_| response).unwrap();
+            stale
+        };
+        assert!(!stale(0, sample()));
+        assert!(stale(5, None));
+        assert!(stale(9, sample()));
+        assert!(!stale(10, sample()));
+        assert!(stale(15, None));
+        fs::remove_file(dir.join("coins.json")).unwrap();
+        assert!(!stale(16, sample()));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn refresh_reuses_valid_cache_and_rejects_bad_updates() {
@@ -183,18 +223,24 @@ mod tests {
             Some(json!([{}])),
             Some(json!([{"symbol":"ABC","id":"../bad"}])),
         ] {
-            let (old, stale) = load(&dir, true, TTL, false, TTL, |_| bad).unwrap();
+            let (old, stale) = load(&dir, true, TTL, true, TTL, |_| bad).unwrap();
             assert!(stale);
             assert_eq!(old[0].id, "abc-first");
             assert_eq!(fs::read(&path).unwrap(), original);
         }
-        let (new, stale) = load(&dir, true, TTL, false, TTL, |_| {
+        let retry_at = TTL + RETRY_SECONDS;
+        let (_, stale) = load(&dir, true, retry_at - 1, false, TTL, |_| {
+            panic!("early retry")
+        })
+        .unwrap();
+        assert!(stale);
+        let (new, stale) = load(&dir, true, retry_at, false, TTL, |_| {
             Some(json!([{"symbol":"NEW","id":"new-coin"}]))
         })
         .unwrap();
         assert!(!stale);
         assert_eq!(new[0].symbol, "NEW");
-        let (forced, _) = load(&dir, true, TTL + 1, true, TTL, |_| Some(sample())).unwrap();
+        let (forced, _) = load(&dir, true, retry_at + 1, true, TTL, |_| Some(sample())).unwrap();
         assert_eq!(forced[0].symbol, "ABC");
         fs::remove_dir_all(dir).unwrap();
     }

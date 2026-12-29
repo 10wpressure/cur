@@ -107,9 +107,16 @@ using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.
 
 ## When a provider is unavailable
 
-If a refresh fails, the converter warns you and uses the last saved catalog
-or quote when available. Cache age measures time since download. The provider's
-rate may be older.
+If a catalog refresh fails, `cur` uses the last valid copy and waits up to
+60 seconds before retrying that catalog on a later run. A shorter
+`catalog_ttl` caps the wait. Each catalog retries independently. With no
+usable copy, a zero catalog TTL or an explicit `cur update`, `cur` tries
+the network immediately.
+
+A stale catalog warning concerns the list of symbols and IDs. Quotes have
+their own freshness checks. If a quote refresh fails, `cur` can use a cached
+price and reports its age separately. Age measures time since download.
+The provider's rate may be older.
 
 If one catalog is unavailable and has no usable cache, `cur` uses the
 remaining catalog and flags the missing one. USD remains available as the

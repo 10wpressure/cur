@@ -29,7 +29,7 @@ impl Home {
         let curl = self.0.join("curl");
         fs::write(
             &curl,
-            "#!/bin/sh\necho request >> \"$HOME/requests\"\nexit 1\n",
+            "#!/bin/sh\nfor url do :; done\necho \"$url\" >> \"$HOME/requests\"\nexit 28\n",
         )
         .unwrap();
         fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
@@ -187,6 +187,45 @@ fn fresh_fallback_skips_network_even_with_expired_primary() {
         );
     }
     assert!(!home.0.join("requests").exists());
+}
+
+#[test]
+fn failed_catalog_refresh_is_not_repeated_by_the_next_process() {
+    let home = Home::new("catalog-retry");
+    home.track_requests();
+    let coins = home.cache().join("coins.json");
+    let expired = format!("[0,{COINS}]");
+    fs::write(&coins, &expired).unwrap();
+    home.seed("currencies.json", FIAT);
+    home.seed("rates/coin-btc-bitcoin.json", "100");
+    home.seed("rates/fiat-EUR.json", "0.8");
+    let requests = || fs::read_to_string(home.0.join("requests")).unwrap();
+
+    assert_eq!(
+        home.run("1 btc eur", true),
+        "1 BTC ≈ 125 EUR · using stale crypto catalog"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&home.run("--json 1 btc eur", true)).unwrap();
+    assert_eq!(
+        json["warnings"],
+        serde_json::json!(["using stale crypto catalog"])
+    );
+    assert_eq!(json["from_quote"]["stale"], false);
+    assert_eq!(json["to_quote"]["stale"], false);
+    assert_eq!(requests().lines().count(), 1);
+    assert!(requests().contains("coinpaprika.com"));
+    assert_eq!(fs::read_to_string(&coins).unwrap(), expired);
+
+    fs::write(home.cache().join("currencies.json"), format!("[0,{FIAT}]")).unwrap();
+    assert!(home.run("1 btc eur", true).contains("stale fiat catalog"));
+    assert_eq!(requests().lines().count(), 2);
+    assert!(requests().contains("frankfurter.dev"));
+    home.run("update", false);
+    assert_eq!(requests().lines().count(), 4);
+    home.config("[cache]\ncatalog_ttl=0");
+    home.run("1 btc eur", true);
+    assert_eq!(requests().lines().count(), 6);
 }
 
 #[test]
