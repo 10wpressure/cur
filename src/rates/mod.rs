@@ -1,18 +1,13 @@
+mod fiat;
+
 use crate::{
     catalog::Catalog,
     config::Config,
     io::{download, save},
-    providers::{Provider, coingecko, coinpaprika, fiat},
+    providers::{Provider, coingecko, coinpaprika},
 };
 use serde::Serialize;
-use std::{
-    collections::BTreeMap,
-    fs,
-    path::Path,
-    sync::LazyLock,
-    thread,
-    time::{Duration, Instant},
-};
+use std::{fs, path::Path, sync::LazyLock, thread};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Asset<'a> {
@@ -40,7 +35,7 @@ pub fn quotes(
     catalog: &Catalog,
 ) -> Result<(Quote, Quote), String> {
     let cfg = &catalog.config;
-    let fiat = LazyLock::new(|| fiat_quotes([src, dst], dir, now, catalog));
+    let fiat = LazyLock::new(|| fiat::quotes([src, dst], dir, now, catalog));
     let get = |url: &str| download(url, cfg.network.timeout);
     let quote = |asset: Asset| match asset {
         Asset::Fiat("USD") => Ok(Quote {
@@ -72,109 +67,6 @@ pub fn quotes(
 fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
     let (time, price) = serde_json::from_slice::<(u64, f64)>(&fs::read(file).ok()?).ok()?;
     Some((positive(price)?, now.checked_sub(time)?))
-}
-
-fn fiat_quotes<'a>(
-    assets: [Asset<'a>; 2],
-    dir: &Path,
-    now: u64,
-    catalog: &Catalog,
-) -> BTreeMap<&'a str, Quote> {
-    let ttl = catalog.config.cache.fiat_ttl;
-    let codes: Vec<_> = assets
-        .into_iter()
-        .filter_map(|asset| match asset {
-            Asset::Fiat(code) if code != "USD" => Some(code),
-            _ => None,
-        })
-        .collect();
-    let mut quotes: BTreeMap<&str, Quote> = BTreeMap::new();
-    let mut sources = Vec::new();
-    // A fresh fallback beats a network retry. Otherwise keep the newest stale quote.
-    for &provider in &catalog.config.providers.fiat {
-        let cached = fiat::cached(provider, dir, now);
-        for &code in &codes {
-            let mut candidate = cached.get(code).map(|r| {
-                let age = now - r.downloaded;
-                Quote {
-                    usd_price: r.usd_price,
-                    provider: Some(provider),
-                    age_seconds: age,
-                    stale: age >= ttl || !r.recent(now),
-                }
-            });
-            if provider == Provider::Frankfurter && candidate.is_none_or(|q| q.stale) {
-                let legacy = read_price(&dir.join(format!("rates/fiat-{code}.json")), now)
-                    .or_else(|| read_price(&dir.join(format!("{code}.json")), now));
-                if let Some((usd_price, age_seconds)) = legacy
-                    && candidate.is_none_or(|q| age_seconds < q.age_seconds || age_seconds < ttl)
-                {
-                    candidate = Some(Quote {
-                        usd_price,
-                        provider: Some(provider),
-                        age_seconds,
-                        stale: age_seconds >= ttl,
-                    });
-                }
-            }
-            if let Some(q) = candidate
-                && quotes
-                    .get(code)
-                    .is_none_or(|old| old.stale && (!q.stale || q.age_seconds < old.age_seconds))
-            {
-                quotes.insert(code, q);
-            }
-        }
-        if codes
-            .iter()
-            .all(|code| quotes.get(code).is_some_and(|q| !q.stale))
-        {
-            return quotes;
-        }
-        sources.push((provider, cached));
-    }
-
-    let budget = Duration::from_secs(catalog.config.network.timeout.into());
-    let start = Instant::now();
-    for (i, (provider, cached)) in sources.iter().enumerate() {
-        let can_help = |p| {
-            codes
-                .iter()
-                .any(|&code| quotes.get(code).is_none_or(|q| q.stale) && fiat::supports(p, code))
-        };
-        if !can_help(*provider) {
-            continue;
-        }
-        let remaining = budget.saturating_sub(start.elapsed());
-        // Reserve half of the remaining budget for the next eligible source.
-        let timeout = if sources[i + 1..].iter().any(|(p, _)| can_help(*p)) {
-            remaining / 2
-        } else {
-            remaining
-        };
-        let Some(rates) = fiat::refresh(*provider, dir, now, catalog, cached, timeout) else {
-            continue;
-        };
-        for &code in &codes {
-            // Keep a successful higher-priority leg when only the other leg failed.
-            if let Some(rate) = rates.get(code)
-                && quotes
-                    .get(code)
-                    .is_none_or(|q| q.stale || *provider == Provider::Frankfurter)
-            {
-                quotes.insert(
-                    code,
-                    Quote {
-                        usd_price: rate.usd_price,
-                        provider: Some(*provider),
-                        age_seconds: 0,
-                        stale: false,
-                    },
-                );
-            }
-        }
-    }
-    quotes
 }
 
 fn coin_quote(

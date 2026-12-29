@@ -594,6 +594,26 @@ fn cbr_normalizes_nominals_and_reuses_one_table_for_mixed_pairs() {
 }
 
 #[test]
+fn refreshed_fiat_quotes_follow_the_same_order_as_cached_quotes() {
+    for (order, pln_source, result) in [("'cbr','ecb'", "cbr", 5.), ("'ecb','cbr'", "ecb", 4.)] {
+        let home = bank_home("fiat-priority", "'ecb'");
+        // Only PLN is cached for this pair. Fetching RUB also returns a CBR quote for PLN.
+        home.run("1 usd pln", true);
+        home.config(&format!("[providers]\nfiat=['frankfurter',{order}]"));
+        let requests = home.0.join("requests");
+        fs::write(&requests, "").unwrap();
+        for _ in 0..2 {
+            let json: serde_json::Value =
+                serde_json::from_str(&home.run("--json 100 rub pln", true)).unwrap();
+            assert_eq!(json["result"], result, "{order}");
+            assert_eq!(json["from_quote"]["provider"], "cbr");
+            assert_eq!(json["to_quote"]["provider"], pln_source);
+            assert_eq!(fs::read_to_string(&requests).unwrap().lines().count(), 2);
+        }
+    }
+}
+
+#[test]
 fn ecb_is_ordered_and_skips_unsupported_assets() {
     let home = bank_home("ecb", "'ecb','cbr'");
     assert_eq!(
