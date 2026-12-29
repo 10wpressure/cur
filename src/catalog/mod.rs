@@ -13,6 +13,12 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub fn has_fiat(&self, code: &str) -> bool {
+        self.entries
+            .get(code)
+            .is_some_and(|ids| ids.iter().any(|id| id.strip_prefix("fiat:") == Some(code)))
+    }
+
     pub fn resolve(&self, input: &str) -> Result<Asset<'_>, String> {
         let mut code = input.to_owned();
         let mut hops = 0;

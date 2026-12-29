@@ -1,6 +1,6 @@
 pub mod coingecko;
 pub mod coinpaprika;
-pub mod frankfurter;
+pub mod fiat;
 
 use serde::{Deserialize, Serialize};
 
@@ -10,6 +10,8 @@ pub enum Provider {
     CoinPaprika,
     CoinGecko,
     Frankfurter,
+    Cbr,
+    Ecb,
 }
 
 // Provider IDs are used in both URLs and cache filenames.

@@ -2,10 +2,17 @@ use crate::{
     catalog::Catalog,
     config::Config,
     io::{download, save},
-    providers::{Provider, coingecko, coinpaprika, frankfurter},
+    providers::{Provider, coingecko, coinpaprika, fiat},
 };
 use serde::Serialize;
-use std::{collections::BTreeMap, fs, path::Path, sync::LazyLock, thread};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::Path,
+    sync::LazyLock,
+    thread,
+    time::{Duration, Instant},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Asset<'a> {
@@ -49,7 +56,7 @@ pub fn quotes(
         Asset::Coin(key) => coin_quote(key, dir, now, cfg, |provider, id| match provider {
             Provider::CoinPaprika => coinpaprika::price(id, &get(&coinpaprika::url(id))?),
             Provider::CoinGecko => coingecko::price(id, &get(&coingecko::url(id))?),
-            Provider::Frankfurter => None,
+            _ => None,
         }),
     };
     if matches!((src, dst), (Asset::Fiat(_), Asset::Fiat(_))) {
@@ -74,38 +81,96 @@ fn fiat_quotes<'a>(
     catalog: &Catalog,
 ) -> BTreeMap<&'a str, Quote> {
     let ttl = catalog.config.cache.fiat_ttl;
-    let codes = assets.into_iter().filter_map(|asset| match asset {
-        Asset::Fiat(code) if code != "USD" => Some(code),
-        _ => None,
-    });
-    let cached = frankfurter::cached(dir, now);
-    let mut quotes = BTreeMap::new();
-    let frankfurter_quote = |usd_price, age_seconds, stale| Quote {
-        usd_price,
-        age_seconds,
-        stale,
-        provider: Some(Provider::Frankfurter),
-    };
-    for code in codes.clone() {
-        let mut price = cached.get(code).map(|r| (r.usd_price, now - r.downloaded));
-        if price.is_none_or(|(_, age)| age >= ttl) {
-            let legacy = read_price(&dir.join(format!("rates/fiat-{code}.json")), now)
-                .or_else(|| read_price(&dir.join(format!("{code}.json")), now));
-            price = price.into_iter().chain(legacy).min_by_key(|&(_, age)| age);
+    let codes: Vec<_> = assets
+        .into_iter()
+        .filter_map(|asset| match asset {
+            Asset::Fiat(code) if code != "USD" => Some(code),
+            _ => None,
+        })
+        .collect();
+    let mut quotes: BTreeMap<&str, Quote> = BTreeMap::new();
+    let mut sources = Vec::new();
+    // A fresh fallback beats a network retry. Otherwise keep the newest stale quote.
+    for &provider in &catalog.config.providers.fiat {
+        let cached = fiat::cached(provider, dir, now);
+        for &code in &codes {
+            let mut candidate = cached.get(code).map(|r| {
+                let age = now - r.downloaded;
+                Quote {
+                    usd_price: r.usd_price,
+                    provider: Some(provider),
+                    age_seconds: age,
+                    stale: age >= ttl || !r.recent(now),
+                }
+            });
+            if provider == Provider::Frankfurter && candidate.is_none_or(|q| q.stale) {
+                let legacy = read_price(&dir.join(format!("rates/fiat-{code}.json")), now)
+                    .or_else(|| read_price(&dir.join(format!("{code}.json")), now));
+                if let Some((usd_price, age_seconds)) = legacy
+                    && candidate.is_none_or(|q| age_seconds < q.age_seconds || age_seconds < ttl)
+                {
+                    candidate = Some(Quote {
+                        usd_price,
+                        provider: Some(provider),
+                        age_seconds,
+                        stale: age_seconds >= ttl,
+                    });
+                }
+            }
+            if let Some(q) = candidate
+                && quotes
+                    .get(code)
+                    .is_none_or(|old| old.stale && (!q.stale || q.age_seconds < old.age_seconds))
+            {
+                quotes.insert(code, q);
+            }
         }
-        if let Some((price, age)) = price {
-            quotes.insert(code, frankfurter_quote(price, age, age >= ttl));
+        if codes
+            .iter()
+            .all(|code| quotes.get(code).is_some_and(|q| !q.stale))
+        {
+            return quotes;
         }
+        sources.push((provider, cached));
     }
-    // If either side needs a refresh, prefer the same response for both sides.
-    if codes
-        .clone()
-        .any(|code| quotes.get(code).is_none_or(|q| q.stale))
-        && let Some(rates) = frankfurter::refresh(dir, now, catalog, &cached)
-    {
-        for code in codes {
-            if let Some(rate) = rates.get(code) {
-                quotes.insert(code, frankfurter_quote(rate.usd_price, 0, false));
+
+    let budget = Duration::from_secs(catalog.config.network.timeout.into());
+    let start = Instant::now();
+    for (i, (provider, cached)) in sources.iter().enumerate() {
+        let can_help = |p| {
+            codes
+                .iter()
+                .any(|&code| quotes.get(code).is_none_or(|q| q.stale) && fiat::supports(p, code))
+        };
+        if !can_help(*provider) {
+            continue;
+        }
+        let remaining = budget.saturating_sub(start.elapsed());
+        // Reserve half of the remaining budget for the next eligible source.
+        let timeout = if sources[i + 1..].iter().any(|(p, _)| can_help(*p)) {
+            remaining / 2
+        } else {
+            remaining
+        };
+        let Some(rates) = fiat::refresh(*provider, dir, now, catalog, cached, timeout) else {
+            continue;
+        };
+        for &code in &codes {
+            // Keep a successful higher-priority leg when only the other leg failed.
+            if let Some(rate) = rates.get(code)
+                && quotes
+                    .get(code)
+                    .is_none_or(|q| q.stale || *provider == Provider::Frankfurter)
+            {
+                quotes.insert(
+                    code,
+                    Quote {
+                        usd_price: rate.usd_price,
+                        provider: Some(*provider),
+                        age_seconds: 0,
+                        stale: false,
+                    },
+                );
             }
         }
     }
@@ -125,7 +190,7 @@ fn coin_quote(
     let mut requests = Vec::with_capacity(providers.len());
     for &provider in providers {
         let (kind, id) = match provider {
-            Provider::Frankfurter => continue,
+            Provider::Frankfurter | Provider::Cbr | Provider::Ecb => continue,
             Provider::CoinPaprika => ("coin", key),
             Provider::CoinGecko => {
                 let Some(id) = coingecko::mapped_id(key, &config.coingecko) else {

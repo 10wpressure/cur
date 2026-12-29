@@ -53,7 +53,7 @@ shows how to map an asset to a CoinGecko ID.
 ```toml
 [providers]
 crypto = ["coinpaprika", "coingecko"]
-fiat = ["frankfurter"]
+fiat = ["frankfurter", "cbr", "ecb"]
 
 [coingecko]
 btc-bitcoin = "bitcoin"
@@ -67,6 +67,25 @@ providers and reports its age. Each provider has its own cache.
 Set `crypto = ["coinpaprika"]` to turn off fallback, or reverse the order
 to prefer [CoinGecko](https://docs.coingecko.com/reference/simple-price).
 Keyless requests are [rate limited](https://docs.coingecko.com/docs/errors-and-rate-limits).
+
+Frankfurter must come first for fiat. Remove or reorder the optional
+`cbr` and `ecb` entries to choose which central banks to contact. Older
+installations that specify only `["frankfurter"]` keep that behavior.
+A backup fills missing quotes without replacing a successful primary quote.
+The two legs can have different sources. Each bank supplies one table per
+refresh. Neither bank supplies metals.
+
+- [Bank of Russia](https://www.cbr.ru/development/SXML/) rates are in RUB per
+  nominal quantity. The converter requests the effective rates for the UTC
+  date and derives USD prices per unit. Keep the [source link](https://www.cbr.ru/user_agreement/)
+  when quoting the data.
+- [ECB reference rates](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)
+  are units per EUR and exclude RUB. The USD prices and conversions are
+  derived by cur. Follow the [ECB reuse terms](https://www.ecb.europa.eu/services/using-our-site/disclaimer/html/index.en.html)
+  when sharing results.
+
+Text output credits each bank used, including on cache hits. JSON includes
+the bank IDs in the quotes and the credits in `sources`.
 
 Catalogs still come from CoinPaprika and Frankfurter. A CoinGecko quote
 requires an exact [ID mapping](../src/providers/coingecko.toml). The optional
@@ -98,8 +117,10 @@ timeout = 2
 ```
 
 Set a TTL to zero to try a refresh on every request while keeping cached
-values for outages. The per-request HTTP timeout must be a positive integer
-in seconds.
+values for outages. The HTTP timeout must be a positive integer in seconds.
+All fiat quote requests in a conversion share this budget. Each attempt
+reserves half the remaining time if a later provider can help. Catalog and
+crypto requests each have their own timeout.
 
 On macOS, the cache lives in `~/Library/Caches/cur/`. On Linux, it follows
 the [XDG defaults](https://specifications.freedesktop.org/basedir/latest/),
@@ -111,7 +132,9 @@ conversion need a quote. After `cur 1 usd rub`, you can try `cur 1 eur pln`
 offline if the catalogs and both rates were cached. Crypto quotes refresh
 separately. USD itself needs no quote request.
 
-The snapshot stores each rate's publication date and download time separately.
+Each snapshot stores the rate date separately from the download time.
+To allow for weekends and holidays, cur accepts rates dated today or up to
+seven days earlier (UTC). Future rates are rejected. Older cached observations are available as stale quotes.
 A refresh keeps the previous value and download time for missing or older
 observations. Earlier per-currency cache files still work during an outage.
 

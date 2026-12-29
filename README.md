@@ -68,6 +68,7 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
   `result`. Each of `from_quote` and `to_quote` reports `provider`, `usd_price`,
   `age_seconds` and `stale`. USD has a price of 1 and a null provider.
   Both quotes are null for zero amounts or conversions to the same asset.
+  Results using central bank data also include a `sources` array for attribution.
 - `search` and `duplicates` return `matches` with symbols, IDs and overrides.
   Alias searches also return `alias` with the target and resolved ID or error.
 - `update` returns the number of distinct `symbols`.
@@ -84,6 +85,19 @@ to see the choices. To select Ronin, edit `~/.config/cur/config.toml`.
 [overrides]
 RON = "ron-ronin-token"
 ```
+
+For fiat quotes, the default order is Frankfurter, the [Bank of Russia](https://www.cbr.ru/development/SXML/)
+and the [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+The banks have narrower coverage. The ECB does not quote RUB. Both need a
+live or cached Frankfurter catalog to identify currencies. To enable the
+fallbacks in an existing config, edit `fiat` in its `[providers]` section.
+
+```toml
+[providers]
+fiat = ["frankfurter", "cbr", "ecb"]
+```
+
+Keep `fiat = ["frankfurter"]` to avoid direct requests to central banks.
 
 Read the [configuration guide](https://github.com/10wpressure/cur/blob/master/docs/configuration.md)
 for aliases, provider order, cache lifetimes and offline behavior.

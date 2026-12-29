@@ -30,6 +30,8 @@ pub struct Conversion {
     result: f64,
     from_quote: Option<Quote>,
     to_quote: Option<Quote>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<&'static str>,
     #[serde(skip)]
     pub text: String,
 }
@@ -86,6 +88,7 @@ pub fn convert(
             result: amount,
             from_quote: None,
             to_quote: None,
+            sources: Vec::new(),
         });
     }
     let (a, b) = quotes(src, dst, dir, now, catalog)?;
@@ -98,6 +101,19 @@ pub fn convert(
         .any(|q| q.provider == Some(Provider::CoinGecko))
     {
         line.push_str(" · CoinGecko");
+    }
+    let mut sources = Vec::new();
+    for quote in [a, b] {
+        let source = match quote.provider {
+            Some(Provider::Cbr) => "via https://www.cbr.ru/",
+            Some(Provider::Ecb) => "derived from ECB",
+            _ => continue,
+        };
+        if !sources.contains(&source) {
+            line.push_str(" · ");
+            line.push_str(source);
+            sources.push(source);
+        }
     }
     if let Some(age) = [a, b]
         .iter()
@@ -114,6 +130,7 @@ pub fn convert(
         result,
         from_quote: Some(a),
         to_quote: Some(b),
+        sources,
         text: line,
     })
 }

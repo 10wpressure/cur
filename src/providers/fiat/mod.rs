@@ -1,0 +1,105 @@
+mod banks;
+pub mod frankfurter;
+
+use super::Provider;
+use crate::{
+    catalog::Catalog,
+    io::{download_bytes, save},
+    rates::positive,
+};
+use chrono::{DateTime, NaiveDate};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::Path, time::Duration};
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+pub struct Rate {
+    pub downloaded: u64,
+    date: NaiveDate,
+    pub usd_price: f64,
+}
+
+pub type Snapshot = BTreeMap<String, Rate>;
+
+fn day(timestamp: u64) -> Option<NaiveDate> {
+    Some(DateTime::from_timestamp(timestamp.try_into().ok()?, 0)?.date_naive())
+}
+
+fn valid_date(date: NaiveDate, downloaded: u64) -> bool {
+    day(downloaded).is_some_and(|today| date >= DateTime::UNIX_EPOCH.date_naive() && date <= today)
+}
+
+impl Rate {
+    pub fn recent(self, now: u64) -> bool {
+        day(now).is_some_and(|today| (0..=7).contains(&(today - self.date).num_days()))
+    }
+}
+
+pub fn supports(provider: Provider, code: &str) -> bool {
+    match provider {
+        Provider::Frankfurter => true,
+        Provider::Ecb if code == "RUB" => false,
+        Provider::Ecb | Provider::Cbr => !matches!(code, "XAU" | "XAG" | "XPT" | "XPD"),
+        _ => false,
+    }
+}
+
+fn file(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Frankfurter => "rates/frankfurter.json",
+        Provider::Cbr => "rates/cbr.json",
+        Provider::Ecb => "rates/ecb.json",
+        _ => unreachable!("validated fiat provider"),
+    }
+}
+
+pub fn cached(provider: Provider, dir: &Path, now: u64) -> Snapshot {
+    let mut rates: Snapshot = fs::read(dir.join(file(provider)))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    rates.retain(|code, r| {
+        supports(provider, code)
+            && r.downloaded <= now
+            && valid_date(r.date, r.downloaded)
+            && positive(r.usd_price).is_some()
+    });
+    rates
+}
+
+pub fn refresh(
+    provider: Provider,
+    dir: &Path,
+    now: u64,
+    catalog: &Catalog,
+    cached: &Snapshot,
+    timeout: Duration,
+) -> Option<Snapshot> {
+    let get = |url: &str| download_bytes(url, timeout);
+    let mut rates = match provider {
+        Provider::Frankfurter => {
+            let data = serde_json::from_slice(&get(frankfurter::RATES)?).ok()?;
+            frankfurter::parse(&data, now, catalog)?
+        }
+        Provider::Cbr => banks::cbr(&get(&banks::cbr_url(day(now)?))?, now)?,
+        Provider::Ecb => banks::ecb(&get(banks::ECB)?, now)?,
+        _ => return None,
+    };
+    // Never renew a missing, expired or older observation on a partial refresh.
+    rates.retain(|code, new| {
+        new.recent(now)
+            && supports(provider, code)
+            && catalog.has_fiat(code)
+            && cached.get(code).is_none_or(|old| new.date >= old.date)
+    });
+    if rates.is_empty() {
+        return None;
+    }
+    let merged: BTreeMap<_, _> = cached.iter().chain(&rates).collect();
+    if let Err(err) = save(
+        &dir.join(file(provider)),
+        &serde_json::to_vec(&merged).ok()?,
+    ) {
+        eprintln!("Could not cache {provider:?} rates: {err}");
+    }
+    Some(rates)
+}

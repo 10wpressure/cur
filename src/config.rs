@@ -83,7 +83,7 @@ impl Default for Providers {
     fn default() -> Self {
         Self {
             crypto: vec![Provider::CoinPaprika, Provider::CoinGecko],
-            fiat: vec![Provider::Frankfurter],
+            fiat: vec![Provider::Frankfurter, Provider::Cbr, Provider::Ecb],
         }
     }
 }
@@ -100,15 +100,21 @@ impl Config {
         let config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;
         let crypto = &config.providers.crypto;
         if crypto.is_empty()
-            || crypto
-                .iter()
-                .enumerate()
-                .any(|(i, p)| *p == Provider::Frankfurter || crypto[..i].contains(p))
+            || crypto.iter().enumerate().any(|(i, p)| {
+                !matches!(p, Provider::CoinPaprika | Provider::CoinGecko) || crypto[..i].contains(p)
+            })
         {
             return Err("config.toml: providers.crypto expects unique entries from coinpaprika and coingecko".into());
         }
-        if config.providers.fiat != [Provider::Frankfurter] {
-            return Err("config.toml: providers.fiat only supports frankfurter".into());
+        let fiat = &config.providers.fiat;
+        if fiat.first() != Some(&Provider::Frankfurter)
+            || fiat
+                .iter()
+                .enumerate()
+                .skip(1)
+                .any(|(i, p)| !matches!(p, Provider::Cbr | Provider::Ecb) || fiat[..i].contains(p))
+        {
+            return Err("config.toml: providers.fiat expects frankfurter first, optionally followed by cbr and ecb without duplicates".into());
         }
         if !config
             .coingecko

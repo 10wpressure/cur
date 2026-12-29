@@ -10,7 +10,8 @@ timeout = 2
 # Quote providers in priority order. Catalogs still use CoinPaprika and Frankfurter.
 [providers]
 crypto = ["coinpaprika", "coingecko"]
-fiat = ["frankfurter"]
+# Use ["frankfurter"] to disable direct central bank requests.
+fiat = ["frankfurter", "cbr", "ecb"]
 
 # Additional or replacement mappings from exact CoinPaprika IDs to CoinGecko IDs.
 [coingecko]

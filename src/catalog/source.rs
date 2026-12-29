@@ -2,7 +2,7 @@ use super::Catalog;
 use crate::{
     config::Config,
     io::{download, save},
-    providers::{Provider, coingecko, coinpaprika, frankfurter, valid_id},
+    providers::{Provider, coingecko, coinpaprika, fiat::frankfurter, valid_id},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
