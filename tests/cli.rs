@@ -25,11 +25,21 @@ impl Home {
     }
 
     fn track_requests(&self) {
+        self.mock_curl("exit 28");
+    }
+
+    fn mock_curl(&self, response: &str) {
         use std::os::unix::fs::PermissionsExt;
         let curl = self.0.join("curl");
         fs::write(
             &curl,
-            "#!/bin/sh\nfor url do :; done\necho \"$url\" >> \"$HOME/requests\"\nexit 28\n",
+            format!(
+                r#"#!/bin/sh
+for url do :; done
+echo "$url" >> "$HOME/requests"
+{response}
+"#
+            ),
         )
         .unwrap();
         fs::set_permissions(curl, fs::Permissions::from_mode(0o755)).unwrap();
@@ -363,4 +373,147 @@ fn json_is_structured_and_preserves_exit_status() {
             .unwrap()
             .contains("config.toml")
     );
+}
+
+const FX: &str = r#"[{"symbol":"USD","id":"fiat:USD"},{"symbol":"EUR","id":"fiat:EUR"},
+    {"symbol":"PLN","id":"fiat:PLN"},{"symbol":"RUB","id":"fiat:RUB"},
+    {"symbol":"XAU","id":"fiat:XAU"}]"#;
+
+#[test]
+fn one_snapshot_serves_both_legs_and_new_pairs_offline() {
+    let home = Home::new("snapshot");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.mock_curl(
+        r#"
+case "$url" in
+  */rates\?base=USD) echo '[
+    {"base":"USD","quote":"EUR","date":"2024-02-29","rate":0.8},
+    {"base":"USD","quote":"PLN","date":"2024-02-28","rate":4},
+    {"base":"USD","quote":"RUB","date":"2024-02-29","rate":80},
+    {"base":"USD","quote":"XAU","date":"2024-02-29","rate":0.0005},
+    {"base":"USD","quote":"BTC","date":"2024-02-29","rate":1}
+  ]' ;;
+  */tickers/btc-bitcoin\?quotes=USD) echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":100}}}' ;;
+  *) exit 1 ;;
+esac"#,
+    );
+    assert_eq!(home.run("1 eur pln", true), "1 EUR ≈ 5 PLN");
+    let requests = || fs::read_to_string(home.0.join("requests")).unwrap();
+    assert_eq!(
+        requests(),
+        "https://api.frankfurter.dev/v2/rates?base=USD\n"
+    );
+    assert_eq!(home.run("1 btc rub", true), "1 BTC ≈ 8000 RUB");
+    let calls = requests();
+    assert_eq!(calls.lines().count(), 2);
+    assert!(calls.contains("coinpaprika.com/v1/tickers/btc-bitcoin"));
+    home.track_requests();
+    assert_eq!(home.run("1 xau usd", true), "1 XAU ≈ 2000 USD");
+    assert_eq!(home.run("1 usd rub", true), "1 USD ≈ 80 RUB");
+    assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 80 EUR");
+    assert_eq!(requests(), calls);
+    let snapshot = fs::read_to_string(home.cache().join("rates/frankfurter.json")).unwrap();
+    assert!(!snapshot.contains("BTC"));
+
+    home.config("[cache]\nfiat_ttl=0");
+    assert!(home.run("1 eur pln", true).contains("cached"));
+    assert_eq!(requests().lines().count(), 3);
+    fs::remove_file(home.cache().join("currencies.json")).unwrap();
+    assert!(home.run("1 eur pln", false).contains("Unknown symbol"));
+    assert_eq!(
+        requests().lines().last(),
+        Some("https://api.frankfurter.dev/v2/currencies")
+    );
+    assert_eq!(requests().lines().count(), 4);
+}
+
+#[test]
+fn partial_refresh_keeps_missing_and_older_observations_stale() {
+    let home = Home::new("partial-fx");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    let file = home.cache().join("rates/frankfurter.json");
+    fs::write(
+        &file,
+        r#"{
+        "EUR":{"date":"2024-01-03","downloaded":1704326400,"usd_price":1.25},
+        "PLN":{"date":"2024-01-03","downloaded":1704326400,"usd_price":0.25},
+        "RUB":{"date":"2024-01-03","downloaded":1704326400,"usd_price":0.01}
+    }"#,
+    )
+    .unwrap();
+    home.mock_curl(
+        r#"echo '[
+        {"base":"USD","quote":"EUR","date":"2024-01-02","rate":10},
+        {"base":"USD","quote":"PLN","date":"2024-01-04","rate":8}
+    ]'"#,
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&home.run("--json 1 eur pln", true)).unwrap();
+    assert_eq!(json["result"], 10.);
+    assert_eq!(json["from_quote"]["stale"], true);
+    assert_eq!(json["to_quote"]["stale"], false);
+    assert_eq!(json["to_quote"]["provider"], "frankfurter");
+    let cache: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    for code in ["RUB", "EUR"] {
+        assert_eq!(cache[code]["downloaded"], 1704326400);
+        assert_eq!(cache[code]["date"], "2024-01-03");
+    }
+    assert_eq!(cache["PLN"]["usd_price"], 0.125);
+    home.track_requests();
+    assert!(
+        home.run("1 usd rub", true)
+            .starts_with("1 USD ≈ 100 RUB · cached")
+    );
+}
+
+#[test]
+fn failed_table_download_can_use_both_legacy_cache_layouts() {
+    let home = Home::new("legacy-fx");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.track_requests();
+    fs::write(home.cache().join("rates/fiat-EUR.json"), "[0,1.25]").unwrap();
+    fs::write(home.cache().join("PLN.json"), "[0,0.25]").unwrap();
+    assert!(
+        home.run("1 eur pln", true)
+            .starts_with("1 EUR ≈ 5 PLN · cached")
+    );
+    assert_eq!(
+        fs::read_to_string(home.0.join("requests"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn one_missing_rate_refreshes_both_sides_and_rejects_bad_updates() {
+    let home = Home::new("refresh-fx");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.seed("rates/fiat-EUR.json", "2");
+    home.mock_curl(
+        r#"echo '[
+        {"base":"USD","quote":"EUR","date":"2024-01-03","rate":0.8},
+        {"base":"USD","quote":"PLN","date":"2024-01-03","rate":4}
+    ]'"#,
+    );
+    assert_eq!(home.run("1 eur pln", true), "1 EUR ≈ 5 PLN");
+    let file = home.cache().join("rates/frankfurter.json");
+    let saved = fs::read(&file).unwrap();
+    home.config("[cache]\nfiat_ttl=0");
+    home.mock_curl(
+        r#"echo '[
+        {"base":"USD","quote":"EUR","date":"2024-01-04","rate":0.5},
+        {"base":"USD","quote":"PLN","date":"2024-01-04","rate":0}
+    ]'"#,
+    );
+    assert!(
+        home.run("1 eur pln", true)
+            .starts_with("1 EUR ≈ 5 PLN · cached")
+    );
+    assert_eq!(fs::read(file).unwrap(), saved);
 }

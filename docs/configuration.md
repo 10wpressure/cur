@@ -105,6 +105,16 @@ On macOS, the cache lives in `~/Library/Caches/cur/`. On Linux, it follows
 the [XDG defaults](https://specifications.freedesktop.org/basedir/latest/),
 using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.
 
+One [Frankfurter request](https://api.frankfurter.dev/v2/rates?base=USD)
+refreshes all available currencies and metals, even when both sides of a
+conversion need a quote. After `cur 1 usd rub`, you can try `cur 1 eur pln`
+offline if the catalogs and both rates were cached. Crypto quotes refresh
+separately. USD itself needs no quote request.
+
+The snapshot stores each rate's publication date and download time separately.
+A refresh keeps the previous value and download time for missing or older
+observations. Earlier per-currency cache files still work during an outage.
+
 ## When a provider is unavailable
 
 If a catalog refresh fails, `cur` uses the last valid copy and waits up to

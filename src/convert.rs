@@ -2,10 +2,10 @@ use crate::{
     USAGE,
     catalog::Catalog,
     providers::Provider,
-    rates::{Asset, Quote, positive},
+    rates::{Asset, Quote, positive, quotes},
 };
 use serde::Serialize;
-use std::{path::Path, thread};
+use std::path::Path;
 
 fn number(n: f64, fiat: bool) -> String {
     if n != 0. && !(1e-10..1e15).contains(&n) {
@@ -88,12 +88,7 @@ pub fn convert(
             to_quote: None,
         });
     }
-    let (a, b) = thread::scope(|s| {
-        let first = s.spawn(|| src.quote(dir, now, &catalog.config));
-        let second = dst.quote(dir, now, &catalog.config);
-        (first.join().unwrap(), second)
-    });
-    let (a, b) = (a?, b?);
+    let (a, b) = quotes(src, dst, dir, now, catalog)?;
     let result = positive(amount * (a.usd_price / b.usd_price)).ok_or("Amount out of range")?;
     let rounded = number(result, matches!(dst, Asset::Fiat(_)));
 
@@ -131,7 +126,7 @@ mod tests {
     #[test]
     fn converts_using_cached_rates() {
         let dir = env::temp_dir().join(format!("cur-test-{}", std::process::id()));
-        fs::create_dir(&dir).unwrap();
+        fs::create_dir_all(dir.join("rates")).unwrap();
         let mut catalog = Catalog::default();
         for id in [
             "btc-bitcoin",
@@ -155,11 +150,15 @@ mod tests {
             ("RUB", 0.0125),
             ("EUR", 0.8),
         ] {
-            catalog
-                .resolve(code)
-                .unwrap()
-                .quote_with(&dir, 100, &catalog.config, |_, _| Some(price))
-                .unwrap();
+            let name = match catalog.resolve(code).unwrap() {
+                Asset::Coin(id) => format!("coin-{id}"),
+                Asset::Fiat(id) => format!("fiat-{id}"),
+            };
+            fs::write(
+                dir.join(format!("rates/{name}.json")),
+                format!("[100,{price}]"),
+            )
+            .unwrap();
         }
         let check = |s: &str| {
             convert(
