@@ -447,6 +447,43 @@ esac"#,
 }
 
 #[test]
+fn late_fiat_response_preserves_concurrent_quotes() {
+    let home = Home::new("concurrent-fx");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.config("[providers]\nfiat=['frankfurter']");
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_cur"), home.0.join("cur")).unwrap();
+    // Finish a second refresh while the first process is still waiting for curl.
+    home.mock_curl(
+        r#"if [ "$SECOND" = 1 ]; then
+            echo '[
+                {"base":"USD","quote":"RUB","date":"$TODAY","rate":80},
+                {"base":"USD","quote":"PLN","date":"$TODAY","rate":4}
+            ]'
+        else
+            SECOND=1 cur '1 usd rub' > "$HOME/second" || exit 1
+            echo '[{"base":"USD","quote":"RUB","date":"$YESTERDAY","rate":75}]'
+        fi"#,
+    );
+    let first = home.run("1 usd rub", true);
+    assert_eq!(
+        fs::read_to_string(home.0.join("second")).unwrap().trim(),
+        "1 USD ≈ 80 RUB"
+    );
+    home.track_requests();
+    assert_eq!(home.run("1 usd rub", true), "1 USD ≈ 80 RUB");
+    assert_eq!(home.run("1 usd pln", true), "1 USD ≈ 4 PLN");
+    assert_eq!(first, "1 USD ≈ 80 RUB");
+    assert_eq!(
+        fs::read_to_string(home.0.join("requests"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+}
+
+#[test]
 fn partial_refresh_keeps_missing_and_older_observations_stale() {
     let home = Home::new("partial-fx");
     home.seed("currencies.json", FX);
