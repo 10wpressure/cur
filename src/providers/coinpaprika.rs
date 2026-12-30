@@ -6,9 +6,19 @@ pub fn url(id: &str) -> String {
     format!("https://api.coinpaprika.com/v1/tickers/{id}?quotes=USD")
 }
 
-pub fn price(id: &str, data: &Value) -> Option<f64> {
+pub fn price(id: &str, data: &Value) -> Option<(f64, Option<u64>)> {
     if data["id"] != id {
         return None;
     }
-    data["quotes"]["USD"]["price"].as_f64()
+    let observed = match data.get("last_updated") {
+        None => None,
+        Some(value) => Some(
+            chrono::DateTime::parse_from_rfc3339(value.as_str()?)
+                .ok()?
+                .timestamp()
+                .try_into()
+                .ok()?,
+        ),
+    };
+    Some((data["quotes"]["USD"]["price"].as_f64()?, observed))
 }

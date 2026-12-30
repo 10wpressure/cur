@@ -6,7 +6,7 @@ use crate::{
     io::{download, lock_cache, read_cache, save},
     providers::{Provider, coingecko, coinpaprika},
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{io, path::Path, sync::LazyLock, thread, time::UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,6 +25,8 @@ pub struct Quote {
     pub provider: Option<Provider>,
     pub age_seconds: u64,
     pub stale: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<u64>,
 }
 
 pub fn quotes(
@@ -41,6 +43,7 @@ pub fn quotes(
         Asset::Fiat("USD") => Ok(Quote {
             usd_price: 1.,
             provider: None,
+            observed_at: None,
             age_seconds: 0,
             stale: false,
         }),
@@ -69,18 +72,59 @@ fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
     Some((positive(price)?, now.checked_sub(time)?))
 }
 
-fn store_coin(file: &Path, before: Option<(u64, f64)>, now: u64, price: f64) -> io::Result<f64> {
-    let _lock = lock_cache(file)?;
-    let current = read_cache::<(u64, f64)>(file)?;
-    if let Some((time, value)) = current
-        && (time > now || (time == now && current != before))
-        && time <= UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs()
-        && positive(value).is_some()
-    {
-        return Ok(value);
+// Field order also accepts legacy [downloaded, usd_price] arrays.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+struct CoinRate {
+    downloaded: u64,
+    usd_price: f64,
+    #[serde(default)]
+    observed_at: Option<u64>,
+}
+
+impl CoinRate {
+    fn valid(self, now: u64) -> bool {
+        self.downloaded <= now
+            && positive(self.usd_price).is_some()
+            && self
+                .observed_at
+                .is_none_or(|t| t <= self.downloaded.saturating_add(60))
     }
-    save(file, &serde_json::to_vec(&(now, price))?)?;
-    Ok(price)
+
+    fn recent(self, now: u64) -> bool {
+        self.observed_at
+            .is_none_or(|t| now.saturating_sub(t) <= 3600)
+    }
+
+    fn quote(self, provider: Provider, now: u64, stale: bool) -> Quote {
+        Quote {
+            usd_price: self.usd_price,
+            age_seconds: now.saturating_sub(self.downloaded),
+            provider: Some(provider),
+            observed_at: self.observed_at,
+            stale,
+        }
+    }
+}
+
+fn store_coin(
+    file: &Path,
+    before: Option<CoinRate>,
+    new: CoinRate,
+) -> io::Result<Option<CoinRate>> {
+    let _lock = lock_cache(file)?;
+    let now = UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs();
+    if let Some(current) = read_cache::<CoinRate>(file)?.filter(|r| r.valid(now)) {
+        if current.downloaded > new.downloaded
+            || (current.downloaded == new.downloaded && Some(current) != before)
+        {
+            return Ok(current.recent(new.downloaded).then_some(current));
+        }
+        if new.observed_at < current.observed_at {
+            return Ok(None);
+        }
+    }
+    save(file, &serde_json::to_vec(&new)?)?;
+    Ok(Some(new))
 }
 
 fn coin_quote(
@@ -88,7 +132,7 @@ fn coin_quote(
     dir: &Path,
     now: u64,
     config: &Config,
-    mut fetch: impl FnMut(Provider, &str) -> Option<f64>,
+    mut fetch: impl FnMut(Provider, &str) -> Option<(f64, Option<u64>)>,
 ) -> Result<Quote, String> {
     let providers = &config.providers.crypto;
     let ttl = config.cache.crypto_ttl;
@@ -106,44 +150,55 @@ fn coin_quote(
             }
         };
         let file = dir.join("rates").join(format!("{kind}-{id}.json"));
-        let before = read_cache::<(u64, f64)>(&file).ok().flatten();
-        let cached = before
-            .and_then(|(time, price)| Some((positive(price)?, now.checked_sub(time)?)))
-            .or_else(|| {
-                // Pre-rates/ caches never contained CoinGecko quotes.
-                if provider == Provider::CoinGecko {
-                    return None;
-                }
-                read_price(&dir.join(format!("{key}.json")), now)
-            });
-        if let Some((usd_price, age_seconds)) = cached {
-            let quote = Quote {
-                usd_price,
-                age_seconds,
-                stale: age_seconds >= ttl,
-                provider: Some(provider),
-            };
+        let before = read_cache::<CoinRate>(&file)
+            .ok()
+            .flatten()
+            .filter(|r| r.valid(now));
+        let cached = before.or_else(|| {
+            // Pre-rates/ caches never contained CoinGecko quotes.
+            if provider == Provider::CoinGecko {
+                return None;
+            }
+            read_cache::<CoinRate>(&dir.join(format!("{key}.json")))
+                .ok()?
+                .filter(|r| r.valid(now))
+        });
+        if let Some(rate) = cached {
+            let quote = rate.quote(
+                provider,
+                now,
+                now - rate.downloaded >= ttl || !rate.recent(now),
+            );
             if !quote.stale {
                 return Ok(quote);
             }
-            if fallback.is_none_or(|prev| age_seconds < prev.age_seconds) {
+            if fallback.is_none_or(|prev| quote.age_seconds < prev.age_seconds) {
                 fallback = Some(quote);
             }
         }
         requests.push((provider, id, file, before));
     }
     for (provider, id, file, before) in requests {
-        if let Some(usd_price) = fetch(provider, id).and_then(positive) {
-            let usd_price = store_coin(&file, before, now, usd_price).unwrap_or_else(|err| {
-                eprintln!("Could not cache the rate for {id}: {err}");
-                usd_price
-            });
-            return Ok(Quote {
-                usd_price,
-                age_seconds: 0,
-                stale: false,
-                provider: Some(provider),
-            });
+        let Some((usd_price, observed_at)) = fetch(provider, id) else {
+            continue;
+        };
+        let rate = CoinRate {
+            downloaded: now,
+            usd_price,
+            observed_at,
+        };
+        if !rate.valid(now)
+            || !rate.recent(now)
+            || before.is_some_and(|old| observed_at < old.observed_at)
+        {
+            continue;
+        }
+        let stored = store_coin(&file, before, rate).unwrap_or_else(|err| {
+            eprintln!("Could not cache the rate for {id}: {err}");
+            Some(rate)
+        });
+        if let Some(rate) = stored {
+            return Ok(rate.quote(provider, now, false));
         }
     }
     fallback.ok_or_else(|| format!("No live or cached rate for {key}"))
@@ -158,11 +213,21 @@ mod tests {
     #[test]
     fn same_second_coin_writes_distinguish_sequential_refreshes() {
         let file = std::env::temp_dir().join(format!("cur-coin-{}.json", std::process::id()));
-        store_coin(&file, None, 101, 2.).unwrap();
+        let sample = |downloaded, usd_price| CoinRate {
+            downloaded,
+            usd_price,
+            observed_at: None,
+        };
+        let winner = sample(101, 2.);
+        store_coin(&file, None, winner).unwrap();
         for start in [100, 101] {
-            assert_eq!(store_coin(&file, None, start, 1.).unwrap(), 2.);
+            assert_eq!(
+                store_coin(&file, None, sample(start, 1.)).unwrap(),
+                Some(winner)
+            );
         }
-        assert_eq!(store_coin(&file, Some((101, 2.)), 101, 3.).unwrap(), 3.);
+        let newer = sample(101, 3.);
+        assert_eq!(store_coin(&file, Some(winner), newer).unwrap(), Some(newer));
         fs::remove_file(&file).unwrap();
         fs::remove_file(file.with_extension("lock")).unwrap();
     }
@@ -175,7 +240,7 @@ mod tests {
         let asset = "btc-bitcoin";
         let ttl = config.cache.crypto_ttl;
         assert!(coin_quote(asset, &dir, 100, &config, |_, _| None).is_err());
-        coin_quote(asset, &dir, 100, &config, |_, _| Some(2.)).unwrap();
+        coin_quote(asset, &dir, 100, &config, |_, _| Some((2., None))).unwrap();
         let fresh = coin_quote(asset, &dir, 99 + ttl, &config, |_, _| {
             panic!("unexpected fetch")
         })
@@ -190,7 +255,7 @@ mod tests {
             (2., ttl, true)
         );
         assert_eq!(
-            coin_quote(asset, &dir, 101 + ttl, &config, |_, _| Some(3.))
+            coin_quote(asset, &dir, 101 + ttl, &config, |_, _| Some((3., None)))
                 .unwrap()
                 .usd_price,
             3.
@@ -209,7 +274,11 @@ mod tests {
         let mut calls = vec![];
         let quote = coin_quote(btc, &dir, 100, &cfg, |p, id| {
             calls.push((p, id.to_owned()));
-            if p == CoinPaprika { Some(0.) } else { Some(2.) }
+            if p == CoinPaprika {
+                Some((0., None))
+            } else {
+                Some((2., None))
+            }
         })
         .unwrap();
         assert_eq!(
@@ -232,7 +301,7 @@ mod tests {
         cfg.providers.crypto.push(CoinGecko);
         cfg.cache.crypto_ttl = 0;
         assert_eq!(
-            coin_quote(btc, &dir, 103, &cfg, |_, _| Some(3.))
+            coin_quote(btc, &dir, 103, &cfg, |_, _| Some((3., None)))
                 .unwrap()
                 .provider,
             Some(CoinPaprika)
@@ -270,9 +339,33 @@ mod tests {
     }
 
     #[test]
+    fn provider_times_are_distinct_from_download_time() {
+        let mut sol =
+            json!({"id":"sol","last_updated":"2026-01-01T00:00:00Z","quotes":{"USD":{"price":14}}});
+        let observed = 1767225600;
+        assert_eq!(coinpaprika::price("sol", &sol), Some((14., Some(observed))));
+        sol["last_updated"] = json!("bad date");
+        assert_eq!(coinpaprika::price("sol", &sol), None);
+        let rate = CoinRate {
+            downloaded: observed + 3500,
+            usd_price: 14.,
+            observed_at: Some(observed),
+        };
+        assert!(rate.recent(observed + 3600));
+        assert!(!rate.recent(observed + 3601));
+        assert!(
+            !CoinRate {
+                observed_at: Some(rate.downloaded + 61),
+                ..rate
+            }
+            .valid(rate.downloaded)
+        );
+    }
+
+    #[test]
     fn provider_quotes_are_usd_per_unit() {
         let sol = json!({"id":"sol-solana","quotes":{"USD":{"price":14}}});
-        assert_eq!(coinpaprika::price("sol-solana", &sol), Some(14.));
+        assert_eq!(coinpaprika::price("sol-solana", &sol), Some((14., None)));
         assert!(coinpaprika::price("sol-other", &sol).is_none());
         assert!(coingecko::price("bitcoin", &json!({"other":{"usd":123}})).is_none());
     }

@@ -123,6 +123,17 @@ pub fn convert(
     {
         line.push_str(&format!(" · cached {} min ago", age / 60));
     }
+    if let Some(observed) = [a, b]
+        .iter()
+        .filter(|q| q.stale)
+        .filter_map(|q| q.observed_at)
+        .min()
+    {
+        line.push_str(&format!(
+            " · price updated {} min ago",
+            now.saturating_sub(observed) / 60
+        ));
+    }
     Ok(Conversion {
         amount,
         from,

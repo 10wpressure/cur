@@ -67,6 +67,8 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
 - Conversions return `from` and `to` symbols, numeric `amount` and unrounded
   `result`. Each of `from_quote` and `to_quote` reports `provider`, `usd_price`,
   `age_seconds` and `stale`. USD has a price of 1 and a null provider.
+  Crypto quotes include `observed_at` (Unix seconds) when supplied by the
+  provider. `age_seconds` still measures time since download.
   Both quotes are null for zero amounts or conversions to the same asset.
   Results using central bank data also include a `sources` array for attribution.
 - `search` and `duplicates` return `matches` with symbols, IDs and overrides.

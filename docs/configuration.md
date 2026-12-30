@@ -158,6 +158,18 @@ their own freshness checks. If a quote refresh fails, `cur` can use a cached
 price and reports its age separately. Age measures time since download.
 The provider's rate may be older.
 
+For crypto, cur checks [CoinPaprika's last_updated](https://docs.coinpaprika.com/api-reference/tickers/get-ticker-for-a-specific-coin)
+and [CoinGecko's last_updated_at](https://docs.coingecko.com/reference/simple-price).
+Cur skips a price more than one hour old or more than one minute ahead of
+the local clock and tries the next provider. These limits are independent
+of the cache TTL. A cached price older than that limit can still be used
+as a stale fallback.
+
+JSON includes `observed_at` in Unix seconds when known. Legacy caches and
+responses without a timestamp use download age alone. A missing or earlier
+timestamp cannot replace a known observation for the same provider and ID.
+Malformed timestamps are rejected.
+
 If one catalog is unavailable and has no usable cache, `cur` uses the
 remaining catalog and flags the missing one. USD remains available as the
 base currency. Search results and duplicate detection then cover only the

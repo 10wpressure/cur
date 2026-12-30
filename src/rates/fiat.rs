@@ -56,6 +56,7 @@ pub(super) fn quotes<'a>(
                 Quote {
                     usd_price: r.usd_price,
                     provider: Some(provider),
+                    observed_at: None,
                     age_seconds: age,
                     stale: age >= ttl || !r.recent(now),
                 }
@@ -69,6 +70,7 @@ pub(super) fn quotes<'a>(
                     candidate = Some(Quote {
                         usd_price,
                         provider: Some(provider),
+                        observed_at: None,
                         age_seconds,
                         stale: age_seconds >= ttl,
                     });
@@ -113,6 +115,7 @@ pub(super) fn quotes<'a>(
                 let q = Quote {
                     usd_price: rate.usd_price,
                     provider: Some(*provider),
+                    observed_at: None,
                     age_seconds: 0,
                     stale: false,
                 };

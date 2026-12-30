@@ -335,7 +335,7 @@ fn cold_start_and_provider_selection() {
         r#"#!/bin/sh
 for url do :; done
 case "$url" in
-  *coingecko.com/*ids=bitcoin\&vs_currencies=usd) echo '{"bitcoin":{"usd":50000}}' ;;
+  *coingecko.com/*ids=bitcoin\&vs_currencies=usd\&include_last_updated_at=true) echo '{"bitcoin":{"usd":50000}}' ;;
   *) exit 1 ;;
 esac
 "#,
@@ -511,6 +511,54 @@ fn late_catalog_response_preserves_the_newer_symbol_list() {
             2
         );
     }
+}
+
+#[test]
+fn stale_crypto_observations_fall_through_and_never_renew_the_cache() {
+    let home = Home::new("crypto-time");
+    home.seed("currencies.json", FIAT);
+    home.seed("coins.json", COINS);
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let primary = home.cache().join("rates/coin-btc-bitcoin.json");
+    let old = format!("[{},190]", now - 310);
+    fs::write(&primary, &old).unwrap();
+    let quote =
+        || serde_json::from_str::<serde_json::Value>(&home.run("--json 1 btc usd", true)).unwrap();
+    home.mock_curl(&format!(r#"case "$url" in
+        *coinpaprika*) echo '{{"id":"btc-bitcoin","last_updated":"2020-01-01T00:00:00Z","quotes":{{"USD":{{"price":100}}}}}}' ;;
+        *include_last_updated_at=true) echo '{{"bitcoin":{{"usd":200,"last_updated_at":{}}}}}' ;;
+        esac"#,now-60));
+    for _ in 0..2 {
+        let result = quote();
+        assert_eq!(result["result"], 200.);
+        assert_eq!(result["from_quote"]["observed_at"], now - 60);
+        assert_eq!(result["from_quote"]["stale"], false);
+        assert!(result["from_quote"]["age_seconds"].as_u64().unwrap() < 60);
+    }
+    assert_eq!(fs::read_to_string(&primary).unwrap(), old);
+    assert_eq!(
+        fs::read_to_string(home.0.join("requests"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    home.config("[providers]\ncrypto=['coingecko']\n[cache]\ncrypto_ttl=0");
+    for stamp in [
+        format!("{}", now - 61),
+        format!("{}", now + 3600),
+        "null".into(),
+        "1".into(),
+    ] {
+        home.mock_curl(&format!(
+            r#"echo '{{"bitcoin":{{"usd":100,"last_updated_at":{stamp}}}}}'"#
+        ));
+        let q = quote();
+        assert_eq!(q["from_quote"]["stale"], true);
+        assert_eq!(q["result"], 200.);
+        assert_eq!(q["from_quote"]["observed_at"], now - 60);
+    }
+    assert!(home.run("1 btc usd", true).contains("price updated"));
 }
 
 #[test]

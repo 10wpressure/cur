@@ -18,11 +18,18 @@ pub fn known_pair(symbol: &str, id: &str) -> bool {
 }
 
 pub fn url(id: &str) -> String {
-    format!("https://api.coingecko.com/api/v3/simple/price?ids={id}&vs_currencies=usd")
+    format!(
+        "https://api.coingecko.com/api/v3/simple/price?ids={id}&vs_currencies=usd&include_last_updated_at=true"
+    )
 }
 
-pub fn price(id: &str, data: &Value) -> Option<f64> {
-    data.get(id)?["usd"].as_f64()
+pub fn price(id: &str, data: &Value) -> Option<(f64, Option<u64>)> {
+    let row = data.get(id)?;
+    let observed = match row.get("last_updated_at") {
+        None => None,
+        Some(value) => Some(value.as_u64()?),
+    };
+    Some((row["usd"].as_f64()?, observed))
 }
 
 #[test]
