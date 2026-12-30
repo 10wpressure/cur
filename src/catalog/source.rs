@@ -1,14 +1,14 @@
 use super::Catalog;
 use crate::{
     config::Config,
-    io::{download, save},
+    io::{download, lock_cache, read_cache, save},
     providers::{Provider, coingecko, coinpaprika, fiat::frankfurter, valid_id},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, path::Path, thread};
+use std::{fs, io, path::Path, thread, time::UNIX_EPOCH};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 pub(super) struct Entry {
     symbol: String,
     id: String,
@@ -146,10 +146,13 @@ pub(super) fn load(
         ("currencies.json", frankfurter::CATALOG)
     };
     let path = dir.join(file);
-    let cached = fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<(u64, Vec<Entry>)>(&b).ok())
-        .filter(|(time, entries)| *time <= now && valid(entries, coins));
+    let read = |at| {
+        Ok::<_, io::Error>(
+            read_cache::<(u64, Vec<Entry>)>(&path)?
+                .filter(|(time, entries)| *time <= at && valid(entries, coins)),
+        )
+    };
+    let cached = read(now).unwrap_or_default();
     let retry = path.with_extension("retry");
     let fallback = match cached {
         Some((time, rows)) if !force && now - time < ttl => return Ok((rows, false)),
@@ -158,27 +161,47 @@ pub(super) fn load(
         }
         other => other,
     };
-    let Some(rows) = fetch(url)
+    let fetched = fetch(url)
         .and_then(|data| parse(&data, coins))
-        .filter(|rows| valid(rows, coins))
-    else {
-        let (time, rows) =
-            fallback.ok_or_else(|| format!("No live or cached catalog for {file}"))?;
-        if ttl > 0
-            && now - time >= ttl
-            && let Err(err) = save(&retry, now.to_string().as_bytes())
+        .filter(|rows| valid(rows, coins));
+
+    let commit = || -> io::Result<Option<Vec<Entry>>> {
+        let _lock = lock_cache(&path)?;
+        let at = UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs();
+        let latest = read(at)?;
+        // A catalog is a complete replacement, including removals.
+        if latest != fallback
+            && let Some((time, rows)) = latest
+            && time >= now
         {
-            eprintln!("Could not cache the failed refresh for {file}: {err}");
+            return Ok(Some(rows));
         }
-        return Ok((rows, true));
+        if let Some(rows) = &fetched {
+            save(&path, &serde_json::to_vec(&(now, rows))?)?;
+        } else if ttl > 0
+            && fallback.as_ref().is_some_and(|(time, _)| now - time >= ttl)
+            && !read_cache::<u64>(&retry)?.is_some_and(|time| time > now && time <= at)
+        {
+            save(&retry, now.to_string().as_bytes())?;
+        }
+        Ok(None)
     };
-    if let Err(err) = save(&path, &serde_json::to_vec(&(now, &rows)).unwrap()) {
-        eprintln!("Could not cache {file}: {err}");
-        if force {
-            return Err(format!("{file}: {err}"));
+    match commit() {
+        Ok(Some(rows)) => return Ok((rows, false)),
+        Ok(None) => {}
+        Err(err) => {
+            eprintln!("Could not cache {file}: {err}");
+            if force {
+                return Err(format!("{file}: {err}"));
+            }
         }
     }
-    Ok((rows, false))
+    if let Some(rows) = fetched {
+        return Ok((rows, false));
+    }
+    fallback
+        .map(|(_, rows)| (rows, true))
+        .ok_or_else(|| format!("No live or cached catalog for {file}"))
 }
 
 #[cfg(test)]
@@ -202,6 +225,29 @@ mod tests {
         assert!(stale(15, None));
         fs::remove_file(dir.join("coins.json")).unwrap();
         assert!(!stale(16, sample()));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_concurrent_success_beats_a_late_reply_or_retry_marker() {
+        let dir = std::env::temp_dir().join(format!("cur-late-{}", std::process::id()));
+        let first = || json!([{"symbol":"BTC","id":"btc-bitcoin"}]);
+        let both =
+            || json!([{"symbol":"BTC","id":"btc-bitcoin"},{"symbol":"ETH","id":"eth-ethereum"}]);
+        for (time, reply) in [(100, Some(first())), (101, None)] {
+            load(&dir, true, 90, true, 1, |_| Some(first())).unwrap();
+            let (rows, stale) = load(&dir, true, 100, false, 1, |_| {
+                load(&dir, true, time, true, 1, |_| Some(both())).unwrap();
+                reply
+            })
+            .unwrap();
+            assert!(!stale);
+            assert_eq!(rows.len(), 2);
+            assert!(!dir.join("coins.retry").exists());
+            let (removed, _) = load(&dir, true, time, true, 1, |_| Some(first())).unwrap();
+            assert_eq!(removed.len(), 1);
+            fs::remove_file(dir.join("coins.json")).unwrap();
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 

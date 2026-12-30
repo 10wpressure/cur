@@ -464,6 +464,56 @@ esac"#,
 }
 
 #[test]
+fn late_catalog_response_preserves_the_newer_symbol_list() {
+    for (name, other, seed, symbol, old, extra) in [
+        (
+            "coins",
+            "currencies.json",
+            FIAT,
+            "ETH",
+            r#"{"symbol":"BTC","id":"btc-bitcoin"}"#,
+            r#"{"symbol":"ETH","id":"eth-ethereum"}"#,
+        ),
+        (
+            "currencies",
+            "coins.json",
+            COINS,
+            "EUR",
+            r#"{"type":"currency","iso_code":"USD"}"#,
+            r#"{"type":"currency","iso_code":"EUR"}"#,
+        ),
+    ] {
+        let home = Home::new(name);
+        home.seed(other, seed);
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_cur"), home.0.join("cur")).unwrap();
+        home.mock_curl(&format!(
+            r#"if [ "$SECOND" = 1 ]; then
+            echo '[{old},{extra}]'
+        else
+            SECOND=1 cur 'search {symbol}' > "$HOME/second" || exit 1
+            echo '[{old}]'
+        fi"#
+        ));
+        let query = format!("search {symbol}");
+        let first = home.run(&query, true);
+        assert!(first.starts_with(symbol));
+        assert_eq!(
+            first,
+            fs::read_to_string(home.0.join("second")).unwrap().trim()
+        );
+        home.track_requests();
+        assert_eq!(home.run(&query, true), first);
+        assert_eq!(
+            fs::read_to_string(home.0.join("requests"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
 fn late_coin_response_preserves_concurrent_price() {
     for (provider, file, response) in [
         (
