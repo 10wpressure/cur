@@ -98,7 +98,10 @@ Catalogs still come from CoinPaprika and Frankfurter. A CoinGecko quote
 requires an exact [ID mapping](../src/providers/coingecko.toml). The optional
 `[coingecko]` table adds or replaces mappings by CoinPaprika ID. Check
 the [CoinGecko ID](https://docs.coingecko.com/demo/reference/coins-list)
-carefully, since unrelated coins can share a symbol. Unmapped assets skip
+carefully, since unrelated coins can share a symbol. When CoinGecko is enabled, each CoinGecko ID must belong to one CoinPaprika
+ID across the combined mappings. If an upgrade reports a conflict, remove
+the conflicting custom entry or correct its ID. Use aliases for different
+names of the same asset. Unmapped assets skip
 CoinGecko. With no coin catalog at all, supported built-in symbol/ID pairs
 explicitly pinned in `[overrides]` can still be used when CoinGecko is enabled.
 

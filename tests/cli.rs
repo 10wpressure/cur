@@ -371,6 +371,37 @@ esac
 }
 
 #[test]
+fn gecko_conflicts_are_checked_after_overrides_and_before_cache_reads() {
+    let home = Home::new("gecko-conflicts");
+    home.track_requests();
+    home.seed("currencies.json", FIAT);
+    home.seed("coins.json", COINS);
+    for (mapping, id) in [
+        ("eth-ethereum='bitcoin'", "bitcoin"),
+        ("btc-bitcoin='shared'\neth-ethereum='shared'", "shared"),
+    ] {
+        home.config(&format!(
+            "[providers]\ncrypto=['coingecko']\n[coingecko]\n{mapping}"
+        ));
+        let err = home.run("1 btc eth", false);
+        for part in ["btc-bitcoin", "eth-ethereum", id, "[coingecko]"] {
+            assert!(err.contains(part), "{err}");
+        }
+        home.seed(&format!("rates/coingecko-{id}.json"), "200");
+        let json: serde_json::Value =
+            serde_json::from_str(&home.run("--json 1 btc eth", false)).unwrap();
+        assert_eq!(json["error"], err);
+    }
+    home.config("[aliases]\nXBT='BTC'\n[providers]\ncrypto=['coingecko']\n[coingecko]\nbtc-bitcoin='custom'");
+    home.seed("rates/coingecko-custom.json", "123");
+    assert_eq!(home.run("1 xbt usd", true), "1 XBT ≈ 123 USD · CoinGecko");
+    home.config("[providers]\ncrypto=['coinpaprika']\n[coingecko]\neth-ethereum='bitcoin'");
+    home.seed("rates/coin-btc-bitcoin.json", "10");
+    assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 10 USD");
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn json_is_structured_and_preserves_exit_status() {
     let home = Home::new("json");
     let query =

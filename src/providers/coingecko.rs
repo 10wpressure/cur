@@ -13,6 +13,22 @@ pub fn mapped_id<'a>(id: &str, custom: &'a BTreeMap<String, String>) -> Option<&
         .map(String::as_str)
 }
 
+pub fn validate_mappings(custom: &BTreeMap<String, String>) -> Result<(), String> {
+    let built_in = IDS
+        .iter()
+        .filter(|(id, _)| !custom.contains_key(*id))
+        .map(|(id, (_, gecko))| (id, gecko));
+    let mut owners = BTreeMap::new();
+    for (id, gecko) in built_in.chain(custom) {
+        if let Some(other) = owners.insert(gecko, id) {
+            return Err(format!(
+                "config.toml: {other} and {id} both map to {gecko}. Set distinct IDs in [coingecko] or remove the conflicting override"
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn known_pair(symbol: &str, id: &str) -> bool {
     IDS.get(id).is_some_and(|(code, _)| code == symbol)
 }
@@ -34,6 +50,7 @@ pub fn price(id: &str, data: &Value) -> Option<(f64, Option<u64>)> {
 
 #[test]
 fn checked_ids() {
+    validate_mappings(&BTreeMap::new()).unwrap();
     assert!(
         IDS.iter()
             .all(|(id, (_, gecko))| super::valid_id(id) && super::valid_id(gecko))

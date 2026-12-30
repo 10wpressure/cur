@@ -1,4 +1,4 @@
-use crate::providers::{Provider, valid_id};
+use crate::providers::{Provider, coingecko, valid_id};
 use serde::Deserialize;
 use std::{
     collections::BTreeMap,
@@ -122,6 +122,9 @@ impl Config {
             .all(|(id, gecko)| valid_id(id) && valid_id(gecko))
         {
             return Err("config.toml: invalid provider ID in [coingecko]".into());
+        }
+        if crypto.contains(&Provider::CoinGecko) && !config.coingecko.is_empty() {
+            coingecko::validate_mappings(&config.coingecko)?;
         }
         if config.network.timeout == 0 {
             return Err("config.toml: network.timeout must be positive".into());
