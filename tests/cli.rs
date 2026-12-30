@@ -464,6 +464,57 @@ esac"#,
 }
 
 #[test]
+fn late_coin_response_preserves_concurrent_price() {
+    for (provider, file, response) in [
+        (
+            "coinpaprika",
+            "coin-btc-bitcoin",
+            r#"{"id":"btc-bitcoin","quotes":{"USD":{"price":PRICE}}}"#,
+        ),
+        (
+            "coingecko",
+            "coingecko-bitcoin",
+            r#"{"bitcoin":{"usd":PRICE}}"#,
+        ),
+    ] {
+        let home = Home::new(provider);
+        home.seed("currencies.json", FIAT);
+        home.seed("coins.json", COINS);
+        home.config(&format!("[providers]\ncrypto=['{provider}']"));
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_cur"), home.0.join("cur")).unwrap();
+        home.mock_curl(&format!(
+            r#"if [ "$SECOND" = 1 ]; then
+            echo '{}'
+        else
+            SECOND=1 cur '1 btc usd' > "$HOME/second" || exit 1
+            /bin/cp "$HOME"/{}/rates/{file}.json "$HOME/winner"
+            echo '{}'
+        fi"#,
+            response.replace("PRICE", "200"),
+            home.cache().strip_prefix(&home.0).unwrap().display(),
+            response.replace("PRICE", "100")
+        ));
+        assert_eq!(
+            home.run("1 btc usd", true),
+            fs::read_to_string(home.0.join("second")).unwrap().trim()
+        );
+        assert_eq!(
+            fs::read(home.cache().join(format!("rates/{file}.json"))).unwrap(),
+            fs::read(home.0.join("winner")).unwrap()
+        );
+        home.track_requests();
+        assert!(home.run("1 btc usd", true).starts_with("1 BTC ≈ 200 USD"));
+        assert_eq!(
+            fs::read_to_string(home.0.join("requests"))
+                .unwrap()
+                .lines()
+                .count(),
+            2
+        );
+    }
+}
+
+#[test]
 fn late_fiat_response_preserves_concurrent_quotes() {
     let home = Home::new("concurrent-fx");
     home.seed("currencies.json", FX);

@@ -28,6 +28,25 @@ pub fn download_bytes(url: &str, timeout: Duration) -> Option<Vec<u8>> {
     Some(out.stdout)
 }
 
+pub fn read_cache<T: serde::de::DeserializeOwned>(path: &Path) -> std::io::Result<Option<T>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(err),
+    }
+}
+
+pub fn lock_cache(path: &Path) -> std::io::Result<fs::File> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    // The snapshot itself is replaced by rename, so lock a stable sibling.
+    let lock = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(path.with_extension("lock"))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
 pub fn save(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     fs::create_dir_all(path.parent().unwrap())?;
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));

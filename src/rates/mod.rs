@@ -3,11 +3,11 @@ mod fiat;
 use crate::{
     catalog::Catalog,
     config::Config,
-    io::{download, save},
+    io::{download, lock_cache, read_cache, save},
     providers::{Provider, coingecko, coinpaprika},
 };
 use serde::Serialize;
-use std::{fs, path::Path, sync::LazyLock, thread};
+use std::{io, path::Path, sync::LazyLock, thread, time::UNIX_EPOCH};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Asset<'a> {
@@ -65,8 +65,22 @@ pub fn quotes(
 }
 
 fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
-    let (time, price) = serde_json::from_slice::<(u64, f64)>(&fs::read(file).ok()?).ok()?;
+    let (time, price) = read_cache::<(u64, f64)>(file).ok()??;
     Some((positive(price)?, now.checked_sub(time)?))
+}
+
+fn store_coin(file: &Path, before: Option<(u64, f64)>, now: u64, price: f64) -> io::Result<f64> {
+    let _lock = lock_cache(file)?;
+    let current = read_cache::<(u64, f64)>(file)?;
+    if let Some((time, value)) = current
+        && (time > now || (time == now && current != before))
+        && time <= UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs()
+        && positive(value).is_some()
+    {
+        return Ok(value);
+    }
+    save(file, &serde_json::to_vec(&(now, price))?)?;
+    Ok(price)
 }
 
 fn coin_quote(
@@ -92,13 +106,16 @@ fn coin_quote(
             }
         };
         let file = dir.join("rates").join(format!("{kind}-{id}.json"));
-        let cached = read_price(&file, now).or_else(|| {
-            // Pre-rates/ caches never contained CoinGecko quotes.
-            if provider == Provider::CoinGecko {
-                return None;
-            }
-            read_price(&dir.join(format!("{key}.json")), now)
-        });
+        let before = read_cache::<(u64, f64)>(&file).ok().flatten();
+        let cached = before
+            .and_then(|(time, price)| Some((positive(price)?, now.checked_sub(time)?)))
+            .or_else(|| {
+                // Pre-rates/ caches never contained CoinGecko quotes.
+                if provider == Provider::CoinGecko {
+                    return None;
+                }
+                read_price(&dir.join(format!("{key}.json")), now)
+            });
         if let Some((usd_price, age_seconds)) = cached {
             let quote = Quote {
                 usd_price,
@@ -113,13 +130,14 @@ fn coin_quote(
                 fallback = Some(quote);
             }
         }
-        requests.push((provider, id, file));
+        requests.push((provider, id, file, before));
     }
-    for (provider, id, file) in requests {
+    for (provider, id, file, before) in requests {
         if let Some(usd_price) = fetch(provider, id).and_then(positive) {
-            if let Err(err) = save(&file, format!("[{now},{usd_price}]").as_bytes()) {
+            let usd_price = store_coin(&file, before, now, usd_price).unwrap_or_else(|err| {
                 eprintln!("Could not cache the rate for {id}: {err}");
-            }
+                usd_price
+            });
             return Ok(Quote {
                 usd_price,
                 age_seconds: 0,
@@ -135,6 +153,19 @@ fn coin_quote(
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn same_second_coin_writes_distinguish_sequential_refreshes() {
+        let file = std::env::temp_dir().join(format!("cur-coin-{}.json", std::process::id()));
+        store_coin(&file, None, 101, 2.).unwrap();
+        for start in [100, 101] {
+            assert_eq!(store_coin(&file, None, start, 1.).unwrap(), 2.);
+        }
+        assert_eq!(store_coin(&file, Some((101, 2.)), 101, 3.).unwrap(), 3.);
+        fs::remove_file(&file).unwrap();
+        fs::remove_file(file.with_extension("lock")).unwrap();
+    }
 
     #[test]
     fn refreshes_expired_quotes_and_falls_back_only_if_cached() {

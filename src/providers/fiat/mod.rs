@@ -4,14 +4,14 @@ pub mod frankfurter;
 use super::Provider;
 use crate::{
     catalog::Catalog,
-    io::{download_bytes, save},
+    io::{download_bytes, lock_cache, read_cache, save},
     rates::positive,
 };
 use chrono::{DateTime, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs, io,
+    io,
     path::Path,
     time::{Duration, UNIX_EPOCH},
 };
@@ -62,11 +62,7 @@ pub fn cached(provider: Provider, dir: &Path, now: u64) -> Snapshot {
 }
 
 fn read_snapshot(provider: Provider, dir: &Path, now: u64) -> io::Result<Snapshot> {
-    let mut rates: Snapshot = match fs::read(dir.join(file(provider))) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Snapshot::new()),
-        Err(err) => return Err(err),
-    };
+    let mut rates: Snapshot = read_cache(&dir.join(file(provider)))?.unwrap_or_default();
     rates.retain(|code, r| {
         supports(provider, code)
             && r.downloaded <= now
@@ -83,13 +79,7 @@ fn store(
     rates: &mut Snapshot,
 ) -> io::Result<()> {
     let path = dir.join(file(provider));
-    fs::create_dir_all(path.parent().unwrap())?;
-    // The snapshot itself is replaced by rename, so lock a stable sibling.
-    let lock = fs::File::options()
-        .create(true)
-        .append(true)
-        .open(path.with_extension("lock"))?;
-    lock.lock()?;
+    let _lock = lock_cache(&path)?;
     let now = UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs();
     let mut latest = read_snapshot(provider, dir, now)?;
     merge(before, &mut latest, rates);
