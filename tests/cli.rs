@@ -156,8 +156,25 @@ fn bundled_and_installed_mappings_agree() {
             fs::remove_file(home.cache().join("coins.json")).unwrap();
         }
     }
+    for config in [
+        "[providers]\nfiat=['frankfurter']",
+        "[cache]\ncrypto_ttl=60",
+    ] {
+        home.config(config);
+        let message = home.run("1 ton usd", false);
+        assert!(message.contains("GRAM") && message.contains("ton-tokamak-network"));
+        let err: serde_json::Value =
+            serde_json::from_str(&home.run("--json 1 ton usd", false)).unwrap();
+        assert_eq!(err["error"], message);
+        assert!(home.run("search ton", true).contains("ton-tokamak-network"));
+    }
+    home.config("[aliases]\nTON='GRAM'");
+    assert_eq!(home.run("1 ton usd", true), "1 TON ≈ 7 USD");
     home.config("[overrides]\nTON='ton-tokamak-network'");
     assert_eq!(home.run("1 ton usd", true), "1 TON ≈ 2 USD");
+    let tokamak: serde_json::Value =
+        serde_json::from_str(&home.run("--json 1 ton usd", true)).unwrap();
+    assert_eq!(tokamak["result"], 2.);
 }
 
 #[test]

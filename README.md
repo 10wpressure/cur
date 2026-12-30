@@ -86,6 +86,11 @@ to see the choices. To select Ronin, edit `~/.config/cur/config.toml`.
 RON = "ron-ronin-token"
 ```
 
+A custom file replaces the bundled aliases and overrides. Start with the
+example when changing providers or cache settings. Check `cur search ton` after
+editing. Use GRAM for the former Toncoin. To select Tokamak Network, remove
+the TON alias and set `TON = "ton-tokamak-network"` under `[overrides]`.
+
 For fiat quotes, the default order is Frankfurter, the [Bank of Russia](https://www.cbr.ru/development/SXML/)
 and the [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
 The banks have narrower coverage. The ECB does not quote RUB. Both need a

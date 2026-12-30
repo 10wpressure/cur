@@ -29,6 +29,12 @@ impl Catalog {
             code = next.to_ascii_uppercase();
             hops += 1;
         }
+        if code == "TON" && !self.config.overrides.contains_key("TON") {
+            return Err(
+                "Ambiguous TON. Use GRAM for the former Toncoin or set TON = \"ton-tokamak-network\" under [overrides] for Tokamak Network. Run cur search ton"
+                    .into(),
+            );
+        }
         let ids = self
             .entries
             .get(&code)

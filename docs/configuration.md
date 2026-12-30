@@ -36,7 +36,8 @@ For example, set `RON = "ron-ronin-token"` to select Ronin instead of the
 Romanian leu. A missing or mismatched ID produces an error.
 
 By default `TON` maps to `GRAM` (formerly Toncoin), `XBT` to `BTC` and
-`SOL` to Solana. To select Tokamak Network, remove the `TON` alias and
+`SOL` to Solana. Without an alias or override for TON, cur asks you to choose explicitly.
+To select Tokamak Network, remove the `TON` alias and
 set `TON = "ton-tokamak-network"` under `[overrides]`.
 
 ## Rates and providers
