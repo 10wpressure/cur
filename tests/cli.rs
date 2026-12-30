@@ -304,7 +304,7 @@ fn configurable_lifetimes_and_timeout() {
     fs::write(
         &curl,
         r#"#!/bin/sh
-[ "$4" = 7 ] || exit 1
+echo "$4" >> "$HOME/limits"
 echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":200}}}'
 "#,
     )
@@ -313,6 +313,20 @@ echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":200}}}'
     assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 125 EUR");
     home.config("[cache]\ncrypto_ttl = 0\n[network]\ntimeout = 7");
     assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 250 EUR");
+    let limit = || {
+        fs::read_to_string(home.0.join("limits"))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap()
+            .parse::<f64>()
+            .unwrap()
+    };
+    let warm = limit();
+    assert!(warm > 0. && warm <= 3.5, "{warm}");
+    fs::remove_file(home.cache().join("rates/coin-btc-bitcoin.json")).unwrap();
+    assert_eq!(home.run("1 btc eur", true), "1 BTC ≈ 250 EUR");
+    assert_eq!(limit(), 7.);
     home.config("[cache]\ncatalog_ttl = 0");
     assert!(home.run("1 btc eur", true).contains("stale fiat"));
     for bad in [

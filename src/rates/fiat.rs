@@ -35,6 +35,7 @@ pub(super) fn quotes<'a>(
     dir: &Path,
     now: u64,
     catalog: &Catalog,
+    start: Instant,
 ) -> BTreeMap<&'a str, Quote> {
     let ttl = catalog.config.cache.fiat_ttl;
     let codes: Vec<_> = assets
@@ -90,7 +91,11 @@ pub(super) fn quotes<'a>(
     }
 
     let budget = Duration::from_secs(catalog.config.network.timeout.into());
-    let start = Instant::now();
+    let start = if codes.iter().all(|code| quotes.contains_key(code)) {
+        start
+    } else {
+        Instant::now()
+    };
     for (i, (provider, cached)) in sources.iter().enumerate() {
         let can_help = |p| {
             codes
@@ -100,13 +105,11 @@ pub(super) fn quotes<'a>(
         if !can_help(*provider) {
             continue;
         }
-        let remaining = budget.saturating_sub(start.elapsed());
-        // Reserve half of the remaining budget for the next eligible source.
-        let timeout = if sources[i + 1..].iter().any(|(p, _)| can_help(*p)) {
-            remaining / 2
-        } else {
-            remaining
-        };
+        let reserve = sources[i + 1..].iter().any(|(p, _)| can_help(*p));
+        let timeout = super::attempt_timeout(budget, start.elapsed(), reserve);
+        if timeout.as_millis() == 0 {
+            break;
+        }
         let Some(rates) = fiat::refresh(*provider, dir, now, catalog, cached, timeout) else {
             continue;
         };

@@ -6,7 +6,12 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{fs, io, path::Path, thread, time::UNIX_EPOCH};
+use std::{
+    fs, io,
+    path::Path,
+    thread,
+    time::{Duration, UNIX_EPOCH},
+};
 
 #[derive(Serialize, Deserialize, PartialEq)]
 pub(super) struct Entry {
@@ -16,7 +21,7 @@ pub(super) struct Entry {
 
 impl Catalog {
     pub fn open(dir: &Path, now: u64, force: bool, config: Config) -> Result<Self, String> {
-        let fetch = |url: &str| download(url, config.network.timeout);
+        let fetch = |url: &str| download(url, Duration::from_secs(config.network.timeout.into()));
         let ttl = config.cache.catalog_ttl;
         let (fiat, coins) = thread::scope(|s| {
             let coins = s.spawn(|| load(dir, true, now, force, ttl, fetch));

@@ -7,7 +7,13 @@ use crate::{
     providers::{Provider, coingecko, coinpaprika},
 };
 use serde::{Deserialize, Serialize};
-use std::{io, path::Path, sync::LazyLock, thread, time::UNIX_EPOCH};
+use std::{
+    io,
+    path::Path,
+    sync::LazyLock,
+    thread,
+    time::{Duration, Instant, UNIX_EPOCH},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Asset<'a> {
@@ -35,10 +41,10 @@ pub fn quotes(
     dir: &Path,
     now: u64,
     catalog: &Catalog,
+    start: Instant,
 ) -> Result<(Quote, Quote), String> {
     let cfg = &catalog.config;
-    let fiat = LazyLock::new(|| fiat::quotes([src, dst], dir, now, catalog));
-    let get = |url: &str| download(url, cfg.network.timeout);
+    let fiat = LazyLock::new(|| fiat::quotes([src, dst], dir, now, catalog, start));
     let quote = |asset: Asset| match asset {
         Asset::Fiat("USD") => Ok(Quote {
             usd_price: 1.,
@@ -51,11 +57,24 @@ pub fn quotes(
             .get(code)
             .copied()
             .ok_or_else(|| format!("No live or cached rate for {code}")),
-        Asset::Coin(key) => coin_quote(key, dir, now, cfg, |provider, id| match provider {
-            Provider::CoinPaprika => coinpaprika::price(id, &get(&coinpaprika::url(id))?),
-            Provider::CoinGecko => coingecko::price(id, &get(&coingecko::url(id))?),
-            _ => None,
-        }),
+        Asset::Coin(key) => {
+            coin_quote(
+                key,
+                dir,
+                now,
+                cfg,
+                start,
+                |provider, id, timeout| match provider {
+                    Provider::CoinPaprika => {
+                        coinpaprika::price(id, &download(&coinpaprika::url(id), timeout)?)
+                    }
+                    Provider::CoinGecko => {
+                        coingecko::price(id, &download(&coingecko::url(id), timeout)?)
+                    }
+                    _ => None,
+                },
+            )
+        }
     };
     if matches!((src, dst), (Asset::Fiat(_), Asset::Fiat(_))) {
         return Ok((quote(src)?, quote(dst)?));
@@ -127,12 +146,18 @@ fn store_coin(
     Ok(Some(new))
 }
 
+fn attempt_timeout(budget: Duration, elapsed: Duration, reserve: bool) -> Duration {
+    let remaining = budget.saturating_sub(elapsed);
+    if reserve { remaining / 2 } else { remaining }
+}
+
 fn coin_quote(
     key: &str,
     dir: &Path,
     now: u64,
     config: &Config,
-    mut fetch: impl FnMut(Provider, &str) -> Option<(f64, Option<u64>)>,
+    start: Instant,
+    mut fetch: impl FnMut(Provider, &str, Duration) -> Option<(f64, Option<u64>)>,
 ) -> Result<Quote, String> {
     let providers = &config.providers.crypto;
     let ttl = config.cache.crypto_ttl;
@@ -178,8 +203,19 @@ fn coin_quote(
         }
         requests.push((provider, id, file, before));
     }
-    for (provider, id, file, before) in requests {
-        let Some((usd_price, observed_at)) = fetch(provider, id) else {
+    let budget = Duration::from_secs(config.network.timeout.into());
+    let mut requests = requests.into_iter();
+    while let Some((provider, id, file, before)) = requests.next() {
+        // Without a usable price, keep the full timeout for each provider.
+        let timeout = if fallback.is_some() {
+            attempt_timeout(budget, start.elapsed(), !requests.as_slice().is_empty())
+        } else {
+            budget
+        };
+        if timeout.as_millis() == 0 {
+            break;
+        }
+        let Some((usd_price, observed_at)) = fetch(provider, id, timeout) else {
             continue;
         };
         let rate = CoinRate {
@@ -233,15 +269,47 @@ mod tests {
     }
 
     #[test]
+    fn expired_budget_only_skips_requests_with_a_cached_price() {
+        let budget = Duration::from_secs(2);
+        assert_eq!(
+            attempt_timeout(budget, Duration::from_millis(600), true),
+            Duration::from_millis(700)
+        );
+        assert_eq!(
+            attempt_timeout(budget, Duration::from_millis(1800), false),
+            Duration::from_millis(200)
+        );
+        let start = Instant::now() - budget;
+        let dir = std::env::temp_dir().join(format!("cur-limit-{}", std::process::id()));
+        let cfg = Config::default();
+        let cold = coin_quote("btc-bitcoin", &dir, 100, &cfg, start, |_, _, timeout| {
+            assert_eq!(timeout, budget);
+            Some((100., None))
+        })
+        .unwrap();
+        assert!(!cold.stale);
+        let stale = coin_quote("btc-bitcoin", &dir, 401, &cfg, start, |_, _, _| {
+            panic!("exhausted")
+        })
+        .unwrap();
+        assert!(stale.stale);
+        assert_eq!(stale.usd_price, 100.);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn refreshes_expired_quotes_and_falls_back_only_if_cached() {
         let dir = std::env::temp_dir().join(format!("cur-rates-{}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         let config = Config::default();
         let asset = "btc-bitcoin";
         let ttl = config.cache.crypto_ttl;
-        assert!(coin_quote(asset, &dir, 100, &config, |_, _| None).is_err());
-        coin_quote(asset, &dir, 100, &config, |_, _| Some((2., None))).unwrap();
-        let fresh = coin_quote(asset, &dir, 99 + ttl, &config, |_, _| {
+        assert!(coin_quote(asset, &dir, 100, &config, Instant::now(), |_, _, _| None).is_err());
+        coin_quote(asset, &dir, 100, &config, Instant::now(), |_, _, _| {
+            Some((2., None))
+        })
+        .unwrap();
+        let fresh = coin_quote(asset, &dir, 99 + ttl, &config, Instant::now(), |_, _, _| {
             panic!("unexpected fetch")
         })
         .unwrap();
@@ -249,15 +317,30 @@ mod tests {
             (fresh.usd_price, fresh.age_seconds, fresh.stale),
             (2., ttl - 1, false)
         );
-        let stale = coin_quote(asset, &dir, 100 + ttl, &config, |_, _| None).unwrap();
+        let stale = coin_quote(
+            asset,
+            &dir,
+            100 + ttl,
+            &config,
+            Instant::now(),
+            |_, _, _| None,
+        )
+        .unwrap();
         assert_eq!(
             (stale.usd_price, stale.age_seconds, stale.stale),
             (2., ttl, true)
         );
         assert_eq!(
-            coin_quote(asset, &dir, 101 + ttl, &config, |_, _| Some((3., None)))
-                .unwrap()
-                .usd_price,
+            coin_quote(
+                asset,
+                &dir,
+                101 + ttl,
+                &config,
+                Instant::now(),
+                |_, _, _| Some((3., None))
+            )
+            .unwrap()
+            .usd_price,
             3.
         );
 
@@ -272,7 +355,7 @@ mod tests {
         let mut cfg = Config::default();
         let btc = "btc-bitcoin";
         let mut calls = vec![];
-        let quote = coin_quote(btc, &dir, 100, &cfg, |p, id| {
+        let quote = coin_quote(btc, &dir, 100, &cfg, Instant::now(), |p, id, _| {
             calls.push((p, id.to_owned()));
             if p == CoinPaprika {
                 Some((0., None))
@@ -290,46 +373,61 @@ mod tests {
         );
         assert_eq!(quote.provider, Some(CoinGecko));
         for now in [101, 102] {
-            let hit = coin_quote(btc, &dir, now, &cfg, |_, _| panic!("fresh fallback")).unwrap();
+            let hit = coin_quote(btc, &dir, now, &cfg, Instant::now(), |_, _, _| {
+                panic!("fresh fallback")
+            })
+            .unwrap();
             assert_eq!(
                 (hit.provider, hit.age_seconds, hit.stale),
                 (Some(CoinGecko), now - 100, false)
             );
         }
         cfg.providers.crypto = vec![CoinPaprika];
-        assert!(coin_quote(btc, &dir, 102, &cfg, |_, _| None).is_err());
+        assert!(coin_quote(btc, &dir, 102, &cfg, Instant::now(), |_, _, _| None).is_err());
         cfg.providers.crypto.push(CoinGecko);
         cfg.cache.crypto_ttl = 0;
         assert_eq!(
-            coin_quote(btc, &dir, 103, &cfg, |_, _| Some((3., None)))
-                .unwrap()
-                .provider,
+            coin_quote(btc, &dir, 103, &cfg, Instant::now(), |_, _, _| Some((
+                3., None
+            )))
+            .unwrap()
+            .provider,
             Some(CoinPaprika)
         );
         cfg.cache.crypto_ttl = 300;
         assert_eq!(
-            coin_quote(btc, &dir, 104, &cfg, |_, _| panic!())
+            coin_quote(btc, &dir, 104, &cfg, Instant::now(), |_, _, _| panic!())
                 .unwrap()
                 .usd_price,
             3.
         );
         cfg.providers.crypto.reverse();
         assert_eq!(
-            coin_quote(btc, &dir, 104, &cfg, |_, _| panic!())
+            coin_quote(btc, &dir, 104, &cfg, Instant::now(), |_, _, _| panic!())
                 .unwrap()
                 .usd_price,
             2.
         );
-        let stale = coin_quote(btc, &dir, 500, &cfg, |_, _| None).unwrap();
+        let stale = coin_quote(btc, &dir, 500, &cfg, Instant::now(), |_, _, _| None).unwrap();
         assert_eq!(
             (stale.usd_price, stale.age_seconds, stale.stale),
             (3., 397, true)
         );
         cfg.providers.crypto = vec![CoinGecko];
-        assert!(coin_quote("btc-bobby-the-cat", &dir, 102, &cfg, |_, _| panic!()).is_err());
+        assert!(
+            coin_quote(
+                "btc-bobby-the-cat",
+                &dir,
+                102,
+                &cfg,
+                Instant::now(),
+                |_, _, _| panic!()
+            )
+            .is_err()
+        );
         cfg.coingecko.insert("btc-bitcoin".into(), "custom".into());
         assert!(
-            coin_quote(btc, &dir, 102, &cfg, |_, id| {
+            coin_quote(btc, &dir, 102, &cfg, Instant::now(), |_, id, _| {
                 assert_eq!(id, "custom");
                 None
             })

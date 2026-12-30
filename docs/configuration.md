@@ -128,9 +128,16 @@ timeout = 2
 
 Set a TTL to zero to try a refresh on every request while keeping cached
 values for outages. The HTTP timeout must be a positive integer in seconds.
-All fiat quote requests in a conversion share this budget. Each attempt
-reserves half the remaining time if a later provider can help. Catalog and
-crypto requests each have their own timeout.
+If cached prices cover the conversion, quote refreshes share this time
+limit with catalog loading. Each provider gets half the remaining time
+when another provider can help. Once the budget runs out, cur returns
+the cached prices with a warning.
+
+Missing prices still get a chance to load. A crypto asset without a usable
+cache gets the full timeout per provider. If any required fiat price is
+missing, the fiat providers share a new timeout. A first conversion can
+therefore take longer. Catalogs load in parallel with their own timeouts,
+including during an explicit `cur update`.
 
 On macOS, the cache lives in `~/Library/Caches/cur/`. On Linux, it follows
 the [XDG defaults](https://specifications.freedesktop.org/basedir/latest/),

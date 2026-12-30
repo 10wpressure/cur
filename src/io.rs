@@ -1,8 +1,8 @@
 use serde_json::Value;
 use std::{fs, path::Path, process::Command, time::Duration};
 
-pub fn download(url: &str, timeout: u32) -> Option<Value> {
-    serde_json::from_slice(&download_bytes(url, Duration::from_secs(timeout.into()))?).ok()
+pub fn download(url: &str, timeout: Duration) -> Option<Value> {
+    serde_json::from_slice(&download_bytes(url, timeout)?).ok()
 }
 
 pub fn download_bytes(url: &str, timeout: Duration) -> Option<Vec<u8>> {

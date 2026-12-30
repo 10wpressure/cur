@@ -13,7 +13,7 @@ use serde_json::json;
 use std::{
     env,
     path::Path,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur update";
@@ -87,11 +87,12 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, Stri
         }
         _ => {
             let query = convert::parse(words)?;
+            let start = Instant::now();
             let catalog = open(false)?;
             Response {
                 command: "convert",
                 warnings: &catalog.warnings,
-                data: convert(query, &dir, now, &catalog)?,
+                data: convert(query, &dir, now, &catalog, start)?,
             }
             .render(json, |conversion| conversion.text)
         }

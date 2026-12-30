@@ -5,7 +5,7 @@ use crate::{
     rates::{Asset, Quote, positive, quotes},
 };
 use serde::Serialize;
-use std::path::Path;
+use std::{path::Path, time::Instant};
 
 fn number(n: f64, fiat: bool) -> String {
     if n != 0. && !(1e-10..1e15).contains(&n) {
@@ -77,6 +77,7 @@ pub fn convert(
     dir: &Path,
     now: u64,
     catalog: &Catalog,
+    start: Instant,
 ) -> Result<Conversion, String> {
     let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
     if src == dst || amount == 0. {
@@ -91,7 +92,7 @@ pub fn convert(
             sources: Vec::new(),
         });
     }
-    let (a, b) = quotes(src, dst, dir, now, catalog)?;
+    let (a, b) = quotes(src, dst, dir, now, catalog, start)?;
     let result = positive(amount * (a.usd_price / b.usd_price)).ok_or("Amount out of range")?;
     let rounded = number(result, matches!(dst, Asset::Fiat(_)));
 
@@ -194,6 +195,7 @@ mod tests {
                 &dir,
                 101,
                 &catalog,
+                Instant::now(),
             )
         };
         let run = |s| check(s).unwrap().text;
