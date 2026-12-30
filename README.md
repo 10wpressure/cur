@@ -23,7 +23,7 @@ support Apple Silicon Macs and x86-64 Linux with glibc.
 | Method | Command |
 | --- | --- |
 | Homebrew | `brew install 10wpressure/tap/cur` |
-| mise | `mise use -g github:10wpressure/cur@0.1.2` |
+| mise | `mise use -g github:10wpressure/cur@latest` |
 | Cargo | `cargo install cur-cli --locked` |
 
 For automatic Vorssaint or Raycast setup, download a [release archive](https://github.com/10wpressure/cur/releases/latest).
@@ -77,7 +77,7 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
 
 ## Configuration
 
-Without a config file, `cur` uses the [bundled mappings](https://github.com/10wpressure/cur/blob/master/config.example.toml).
+Without a config file, `cur` uses the mappings bundled with your version.
 These select the Romanian leu for RON and GRAM for TON. Run `cur search ron`
 to see the choices. To select Ronin, edit `~/.config/cur/config.toml`.
 
@@ -91,18 +91,19 @@ example when changing providers or cache settings. Check `cur search ton` after
 editing. Use GRAM for the former Toncoin. To select Tokamak Network, remove
 the TON alias and set `TON = "ton-tokamak-network"` under `[overrides]`.
 
-For fiat quotes, the default order is Frankfurter, the [Bank of Russia](https://www.cbr.ru/development/SXML/)
-and the [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
-The banks have narrower coverage. The ECB does not quote RUB. Both need a
-live or cached Frankfurter catalog to identify currencies. To enable the
-fallbacks in an existing config, edit `fiat` in its `[providers]` section.
+**Check `cur --version` before editing providers.** For 0.1.2, start with
+[its config example](https://github.com/10wpressure/cur/blob/v0.1.2/config.example.toml).
+This setting works on both 0.1.2 and master and keeps direct bank requests off.
 
 ```toml
 [providers]
-fiat = ["frankfurter", "cbr", "ecb"]
+fiat = ["frankfurter"]
 ```
 
-Keep `fiat = ["frankfurter"]` to avoid direct requests to central banks.
+On master (0.2.0), omitting `providers.fiat` or the entire file enables
+Frankfurter followed by the [Bank of Russia](https://www.cbr.ru/development/SXML/)
+and the [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
+An explicit list survives upgrades. Version 0.1.2 rejects `cbr` and `ecb`.
 
 Read the [configuration guide](https://github.com/10wpressure/cur/blob/master/docs/configuration.md)
 for aliases, provider order, cache lifetimes and offline behavior.

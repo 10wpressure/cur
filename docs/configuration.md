@@ -48,8 +48,14 @@ Only catalog and rate requests go to the providers. The amount stays on your mac
 [CoinPaprika](https://docs.coinpaprika.com/api-reference/tickers/get-tickers-for-all-active-coins)
 supplies the coins available through its public API.
 [Frankfurter](https://frankfurter.dev/) supplies currencies and metals.
-The default quote providers are listed in order. The example below also
-shows how to map an asset to a CoinGecko ID.
+**Version 0.1.2** supports only `fiat = ["frankfurter"]`. Use the
+[0.1.2 example](https://github.com/10wpressure/cur/blob/v0.1.2/config.example.toml)
+with that binary. Keep the explicit list when upgrading to avoid direct
+requests to banks.
+
+**Master (0.2.0)** uses the following provider order when the corresponding
+setting is missing, including after an upgrade. The example also shows how
+to map an asset to a CoinGecko ID.
 
 ```toml
 [providers]

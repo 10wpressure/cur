@@ -6,12 +6,19 @@ Run `cargo clippy --locked --all-targets -- -D warnings`,
 `cargo package --list --locked` from a clean checkout. Check the file list
 and run `cargo publish --dry-run --locked --registry crates-io`.
 
-Create a signed tag matching the version and push it. For example, for 0.1.2 run
+Check that README and docs/installation.md use the same mise command.
+In a temporary HOME, test the documented provider settings with both the
+current published binary and the candidate. Seed both catalogs and run
+`cur search ton` with curl off PATH. Verify the version and the resolved ID.
+Link older binaries to their tagged examples. Wait for publication before
+recommending a new version pin.
+
+Create a signed tag matching the version and push it. For example, for 0.2.0 run
 
 ```sh
-git tag -s v0.1.2 -m "cur v0.1.2"
-git verify-tag v0.1.2
-git push origin refs/tags/v0.1.2
+git tag -s v0.2.0 -m "cur v0.2.0"
+git verify-tag v0.2.0
+git push origin refs/tags/v0.2.0
 ```
 
 The [release workflow](.github/workflows/release.yml) runs Clippy, Rust tests
