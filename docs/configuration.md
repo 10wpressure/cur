@@ -146,8 +146,13 @@ using `~/.cache/cur/` or `$XDG_CACHE_HOME/cur/` for an absolute override.
 One [Frankfurter request](https://api.frankfurter.dev/v2/rates?base=USD)
 refreshes all available currencies and metals, even when both sides of a
 conversion need a quote. After `cur 1 usd rub`, you can try `cur 1 eur pln`
-offline if the catalogs and both rates were cached. Crypto quotes refresh
-separately. USD itself needs no quote request.
+offline if the catalogs and both rates were cached.
+
+When a conversion downloads the CoinPaprika catalog, it can use prices
+from that response for the requested IDs. Provider order, quote cache
+checks and price timestamps still apply. Missing or invalid prices trigger
+the usual quote request. Catalog files never store prices. USD itself
+needs no quote request.
 
 Each snapshot stores the rate date separately from the download time.
 To allow for weekends and holidays, cur accepts rates dated today or up to

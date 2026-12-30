@@ -17,6 +17,9 @@ use std::{
 pub(super) struct Entry {
     symbol: String,
     id: String,
+    // Prices are usable only by the process that fetched this catalog.
+    #[serde(skip)]
+    ticker: Option<(f64, u64)>,
 }
 
 impl Catalog {
@@ -74,6 +77,9 @@ impl Catalog {
                 result.warnings.push(format!("using stale {name} catalog"));
             }
             for e in rows {
+                if let Some(ticker) = e.ticker {
+                    result.tickers.insert(e.id.clone(), ticker);
+                }
                 result.entries.entry(e.symbol).or_default().push(e.id);
             }
         }
@@ -91,15 +97,19 @@ fn parse(data: &Value, coins: bool) -> Option<Vec<Entry>> {
     let mut entries = Vec::new();
     for row in data.as_array()? {
         if coins {
+            let id = row["id"].as_str()?;
             entries.push(Entry {
                 symbol: row["symbol"].as_str()?.to_ascii_uppercase(),
-                id: row["id"].as_str()?.to_owned(),
+                id: id.to_owned(),
+                ticker: coinpaprika::price(id, row)
+                    .and_then(|(price, observed)| Some((price, observed?))),
             });
         } else if matches!(row["type"].as_str()?, "currency" | "metal") {
             let code = row["iso_code"].as_str()?;
             entries.push(Entry {
                 symbol: code.to_owned(),
                 id: format!("fiat:{code}"),
+                ticker: None,
             });
         }
     }

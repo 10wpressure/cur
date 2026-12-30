@@ -32,10 +32,10 @@ impl Home {
         use chrono::Datelike;
         use std::os::unix::fs::PermissionsExt;
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
-        let today = chrono::DateTime::from_timestamp(now as i64, 0)
-            .unwrap()
-            .date_naive();
+        let stamp = chrono::DateTime::from_timestamp(now as i64, 0).unwrap();
+        let today = stamp.date_naive();
         let response = response
+            .replace("$STAMP", &format!("{stamp:?}"))
             .replace("$TODAY", &today.to_string())
             .replace("$YESTERDAY", &today.pred_opt().unwrap().to_string())
             .replace(
@@ -555,6 +555,74 @@ fn late_catalog_response_preserves_the_newer_symbol_list() {
                 .count(),
             2
         );
+    }
+}
+
+#[test]
+fn fresh_catalog_prices_serve_only_the_requested_ids_in_this_run() {
+    let home = Home::new("ticker-reuse");
+    home.seed("currencies.json", FIAT);
+    home.config("[cache]\ncrypto_ttl=0");
+    home.mock_curl(r#"case "$url" in
+        */tickers\?quotes=USD) echo '[
+          {"symbol":"BTC","id":"btc-bitcoin","last_updated":"$STAMP","quotes":{"USD":{"price":200}}},
+          {"symbol":"ETH","id":"eth-ethereum","last_updated":"$STAMP","quotes":{"USD":{"price":20}}},
+          {"symbol":"SOL","id":"sol-solana","last_updated":"$STAMP","quotes":{"USD":{"price":10}}}
+        ]' ;;
+        *) exit 28 ;;
+    esac"#);
+    let q: serde_json::Value = serde_json::from_str(&home.run("--json 1 btc eth", true)).unwrap();
+    assert_eq!(q["result"], 10.);
+    assert_eq!(q["from_quote"]["provider"], "coinpaprika");
+    assert!(q["to_quote"]["observed_at"].is_number());
+    assert_eq!(
+        fs::read_to_string(home.0.join("requests"))
+            .unwrap()
+            .lines()
+            .count(),
+        1
+    );
+    assert!(!home.cache().join("rates/coin-sol-solana.json").exists());
+    let saved = fs::read_to_string(home.cache().join("coins.json")).unwrap();
+    assert!(!saved.contains("ticker") && !saved.contains("price"));
+    home.mock_curl(
+        r#"echo '{"id":"btc-bitcoin","last_updated":"$STAMP","quotes":{"USD":{"price":250}}}'"#,
+    );
+    assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 250 USD");
+}
+
+#[test]
+fn bulk_prices_respect_provider_order_and_fall_back_to_individual_tickers() {
+    let home = Home::new("ticker-sources");
+    home.seed("currencies.json", FIAT);
+    for (providers, stamp, price, expected) in [
+        (
+            "'coinpaprika'",
+            "2020-01-01T00:00:00Z",
+            200,
+            "1 BTC ≈ 250 USD",
+        ),
+        ("'coinpaprika'", "$STAMP", 0, "1 BTC ≈ 250 USD"),
+        ("'coinpaprika'", "bad", 200, "1 BTC ≈ 250 USD"),
+        ("'coingecko'", "$STAMP", 200, "1 BTC ≈ 300 USD · CoinGecko"),
+        (
+            "'coingecko','coinpaprika'",
+            "$STAMP",
+            200,
+            "1 BTC ≈ 300 USD · CoinGecko",
+        ),
+    ] {
+        home.config(&format!(
+            "[providers]\ncrypto=[{providers}]\n[cache]\ncrypto_ttl=0\ncatalog_ttl=0"
+        ));
+        home.mock_curl(&format!(r#"case "$url" in
+            */currencies) echo '[{{"type":"currency","iso_code":"USD"}}]' ;;
+            */tickers\?*) echo '[{{"symbol":"BTC","id":"btc-bitcoin","last_updated":"{stamp}","quotes":{{"USD":{{"price":{price}}}}}}}]' ;;
+            */tickers/btc-bitcoin*) echo '{{"id":"btc-bitcoin","quotes":{{"USD":{{"price":250}}}}}}' ;;
+            *ids=bitcoin*) echo '{{"bitcoin":{{"usd":300}}}}' ;;
+            *) exit 28 ;;
+        esac"#));
+        assert_eq!(home.run("1 btc usd", true), expected);
     }
 }
 

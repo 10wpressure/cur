@@ -9,6 +9,7 @@ pub struct Catalog {
     pub config: Config,
     pub entries: BTreeMap<String, Vec<String>>,
     pub warnings: Vec<String>,
+    pub(crate) tickers: BTreeMap<String, (f64, u64)>,
     incomplete: bool,
 }
 
