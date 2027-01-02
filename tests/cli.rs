@@ -133,6 +133,61 @@ fn default_target_is_optional_and_respects_aliases_and_explicit_choices() {
 }
 
 #[test]
+fn offline_never_refreshes_catalogs_or_prices() {
+    let home = Home::new("offline");
+    home.track_requests();
+    assert!(home.run("update --offline", false).contains("--offline"));
+    let empty = home.run("--offline --json 1 btc usd", false);
+    assert!(empty.contains("coins.json") && empty.contains("currencies.json"));
+    assert_eq!(fs::read_dir(home.cache()).unwrap().count(), 1);
+    home.seed("coins.json", COINS);
+    home.seed("rates/coin-btc-bitcoin.json", "100");
+    assert!(
+        home.run("--offline 1 btc usd", true)
+            .contains("fiat catalog unavailable")
+    );
+    assert!(home.run("1 ron usd --offline", false).contains("fiat:RON"));
+    home.config("");
+    assert!(home.run("1 ron usd --offline", false).contains("Ambiguous"));
+    assert!(
+        home.run("1 btc eur --offline", false)
+            .contains("fiat catalog unavailable")
+    );
+    home.seed("currencies.json", FX);
+    home.seed("rates/fiat-EUR.json", "1.25");
+    assert_eq!(home.run("--offline 1 btc eur", true), "1 BTC ≈ 80 EUR");
+    home.config("[providers]\ncrypto=['coingecko']");
+    assert!(
+        home.run("--offline 1 btc usd", false)
+            .contains("No cached rate")
+    );
+    home.config("[cache]\ncatalog_ttl=0\nfiat_ttl=0\ncrypto_ttl=0");
+    let stale = home.run("1 btc eur --offline", true);
+    assert!(stale.contains("cached ") && stale.contains("stale crypto catalog"));
+    let q: serde_json::Value =
+        serde_json::from_str(&home.run("--offline --json 1 btc eur rub eth", false)).unwrap();
+    assert_eq!(q["warnings"].as_array().unwrap().len(), 2);
+    assert!(q["warnings"][0].as_str().unwrap().contains("min ago"));
+    assert_eq!(q["results"][0]["from_quote"]["stale"], true);
+    assert_eq!(q["results"][0]["to_quote"]["stale"], true);
+    assert!(q["results"][1]["error"].as_str().unwrap().contains("RUB"));
+    assert!(
+        q["results"][2]["error"]
+            .as_str()
+            .unwrap()
+            .contains("eth-ethereum")
+    );
+    assert!(
+        home.run("--offline search btc", true)
+            .contains("btc-bitcoin")
+    );
+    home.run("duplicates --offline", true);
+    assert_eq!(fs::read_dir(home.cache()).unwrap().count(), 3);
+    assert_eq!(fs::read_dir(home.cache().join("rates")).unwrap().count(), 2);
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

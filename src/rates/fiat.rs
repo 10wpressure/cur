@@ -91,6 +91,9 @@ pub(super) fn quotes<'a>(
         sources.push((provider, cached));
     }
 
+    if catalog.offline {
+        return quotes;
+    }
     let budget = Duration::from_secs(catalog.config.network.timeout.into());
     let start = if codes.iter().all(|code| quotes.contains_key(code)) {
         start

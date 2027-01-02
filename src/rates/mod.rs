@@ -56,10 +56,13 @@ pub fn quotes<'a>(
             age_seconds: 0,
             stale: false,
         }),
-        Asset::Fiat(code) => fiat
-            .get(code)
-            .copied()
-            .ok_or_else(|| format!("No live or cached rate for {code}")),
+        Asset::Fiat(code) => fiat.get(code).copied().ok_or_else(|| {
+            if catalog.offline {
+                format!("No cached rate for {code}")
+            } else {
+                format!("No live or cached rate for {code}")
+            }
+        }),
         Asset::Coin(key) => coin_quote(key, dir, now, catalog, start, fetch),
     };
     let mut prices = BTreeMap::new();
@@ -213,6 +216,9 @@ fn coin_quote(
             }
         }
         requests.push((provider, id, file, before));
+    }
+    if catalog.offline {
+        return fallback.ok_or_else(|| format!("No cached rate for {key}"));
     }
     let budget = Duration::from_secs(config.network.timeout.into());
     let mut requests = requests.into_iter();

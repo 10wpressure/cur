@@ -55,6 +55,10 @@ With multiple targets, `--json` returns an ordered `results` array. Each item
 has the usual conversion fields or `to` and `error`. A failed target keeps
 the other results and sets the exit status to 1. Repeated targets share quotes.
 
+Use `cur --offline 0.2 gram rub` on master to read only cached data, even
+with zero TTLs. Stale prices show their age. `search` and `duplicates` also
+work offline. `update` requires network access and rejects `--offline`.
+
 ### JSON output
 
 Add `--json` before or after a query for one object on stdout.

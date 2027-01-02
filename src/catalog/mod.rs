@@ -4,8 +4,16 @@ use crate::{config::Config, rates::Asset};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mode {
+    Normal,
+    Refresh,
+    Offline,
+}
+
 #[derive(Default)]
 pub struct Catalog {
+    pub offline: bool,
     pub config: Config,
     pub entries: BTreeMap<String, Vec<String>>,
     pub warnings: Vec<String>,
@@ -36,10 +44,13 @@ impl Catalog {
                     .into(),
             );
         }
-        let ids = self
-            .entries
-            .get(&code)
-            .ok_or_else(|| format!("Unknown symbol: {code}"))?;
+        let ids = self.entries.get(&code).ok_or_else(|| {
+            if self.offline && self.incomplete {
+                format!("Unknown symbol: {code}. {}", self.warnings.join(", "))
+            } else {
+                format!("Unknown symbol: {code}")
+            }
+        })?;
         let id = match self.config.overrides.get(&code) {
             Some(id) if ids.contains(id) => id,
             Some(id) => return Err(format!("config.toml: {id} not found for {code}")),
@@ -184,7 +195,7 @@ mod tests {
             ]))
         })
         .unwrap();
-        let read = || Catalog::open(&dir, 1, false, Config::read(&file).unwrap()).unwrap();
+        let read = || Catalog::open(&dir, 1, Mode::Normal, Config::read(&file).unwrap()).unwrap();
         fs::write(&file, "").unwrap();
         let catalog = read();
         assert!(catalog.resolve("RON").is_err());

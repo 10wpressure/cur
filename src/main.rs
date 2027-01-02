@@ -5,7 +5,7 @@ mod io;
 mod providers;
 mod rates;
 
-use catalog::Catalog;
+use catalog::{Catalog, Mode};
 use config::Config;
 use convert::{Item, convert};
 use serde::Serialize;
@@ -27,6 +27,7 @@ Usage
   cur update                 Refresh both catalogs
 
 Options
+  --offline                  Read local data only (except update, which is rejected)
   --json                     Write one JSON object to stdout
   -h, --help                 Show this help
   -V, --version              Show the installed version
@@ -37,6 +38,8 @@ Examples
   cur 100 usd eur rub pln
   cur '0.2 gram usd rub btc'
   cur search sol
+  cur --offline 0.2 gram rub
+  cur --offline search btc
   cur --json 100 usd btc
 
 Symbols are case-insensitive. Use a decimal point or comma.
@@ -64,13 +67,23 @@ impl<T: Serialize> Response<'_, T> {
     }
 }
 
-fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<(String, bool), String> {
+fn run(
+    words: &[&str],
+    json: bool,
+    offline: bool,
+    home: &Path,
+    now: u64,
+) -> Result<(String, bool), String> {
+    if offline && words == ["update"] {
+        return Err("Cannot update catalogs with --offline".into());
+    }
+    let mode = if offline { Mode::Offline } else { Mode::Normal };
     let mut success = true;
     let dir = config::cache_dir(home);
     let config = Config::read(&config::config_file(home))?;
     let output = match words {
         ["update"] => {
-            let catalog = Catalog::open(&dir, now, true, config)?;
+            let catalog = Catalog::open(&dir, now, Mode::Refresh, config)?;
             let symbols = catalog.entries.len();
             Response {
                 command: "update",
@@ -80,7 +93,7 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<(String, boo
             .render(json, |_| format!("Catalogs updated · {symbols} symbols"))
         }
         ["duplicates"] | ["search", _] => {
-            let catalog = Catalog::open(&dir, now, false, config)?;
+            let catalog = Catalog::open(&dir, now, mode, config)?;
             let search = words.get(1).map(|s| s.to_ascii_uppercase());
             Response {
                 command: words[0],
@@ -92,7 +105,7 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<(String, boo
         _ => {
             let query = convert::parse(words, config.default_target.as_deref())?;
             let start = Instant::now();
-            let catalog = Catalog::open(&dir, now, false, config)?;
+            let catalog = Catalog::open(&dir, now, mode, config)?;
             let mut results = convert(query, &dir, now, &catalog, start)?;
             let warnings = &catalog.warnings;
             if results.len() == 1 {
@@ -131,7 +144,8 @@ fn main() {
     let input = env::args().skip(1).collect::<Vec<_>>().join(" ");
     let mut words: Vec<_> = input.split_whitespace().collect();
     let json = words.contains(&"--json");
-    words.retain(|&word| word != "--json");
+    let offline = words.contains(&"--offline");
+    words.retain(|&word| !matches!(word, "--json" | "--offline"));
     let result = match words.as_slice() {
         ["-h" | "--help"] => Ok((
             if json {
@@ -159,7 +173,7 @@ fn main() {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
-                run(&words, json, &home, now)
+                run(&words, json, offline, &home, now)
             }),
     };
     match result {

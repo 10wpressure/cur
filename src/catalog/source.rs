@@ -1,4 +1,4 @@
-use super::Catalog;
+use super::{Catalog, Mode};
 use crate::{
     config::Config,
     io::{download, lock_cache, read_cache, save},
@@ -23,16 +23,42 @@ pub(super) struct Entry {
 }
 
 impl Catalog {
-    pub fn open(dir: &Path, now: u64, force: bool, config: Config) -> Result<Self, String> {
+    pub fn open(dir: &Path, now: u64, mode: Mode, config: Config) -> Result<Self, String> {
+        let force = mode == Mode::Refresh;
+        let offline = mode == Mode::Offline;
         let fetch = |url: &str| download(url, Duration::from_secs(config.network.timeout.into()));
         let ttl = config.cache.catalog_ttl;
-        let (fiat, coins) = thread::scope(|s| {
-            let coins = s.spawn(|| load(dir, true, now, force, ttl, fetch));
-            let fiat = load(dir, false, now, force, ttl, fetch);
-            (fiat, coins.join().unwrap())
-        });
+        let mut warnings = Vec::new();
+        let (fiat, coins) = if offline {
+            let mut local = |coins, name: &str| {
+                let file = filename(coins);
+                read_catalog(&dir.join(file), coins, now)
+                    .ok()
+                    .flatten()
+                    .map(|(time, rows)| {
+                        let age = now - time;
+                        if age >= ttl {
+                            warnings.push(format!(
+                                "using stale {name} catalog (cached {} min ago)",
+                                age / 60
+                            ));
+                        }
+                        (rows, false)
+                    })
+                    .ok_or_else(|| format!("No usable cached catalog for {file}"))
+            };
+            (local(false, "fiat"), local(true, "crypto"))
+        } else {
+            thread::scope(|s| {
+                let coins = s.spawn(|| load(dir, true, now, force, ttl, fetch));
+                let fiat = load(dir, false, now, force, ttl, fetch);
+                (fiat, coins.join().unwrap())
+            })
+        };
         let mut result = Self {
             config,
+            offline,
+            warnings,
             incomplete: fiat.is_err() || coins.is_err(),
             ..Self::default()
         };
@@ -51,7 +77,7 @@ impl Catalog {
                 }
             }
         }
-        if result.entries.is_empty()
+        if (offline || result.entries.is_empty())
             && let (Err(a), Err(b)) = (&fiat, &coins)
         {
             return Err(format!("{a}. {b}"));
@@ -147,6 +173,19 @@ fn recently_failed(path: &Path, downloaded: u64, now: u64, ttl: u64) -> bool {
         })
 }
 
+fn filename(coins: bool) -> &'static str {
+    if coins {
+        "coins.json"
+    } else {
+        "currencies.json"
+    }
+}
+
+fn read_catalog(path: &Path, coins: bool, at: u64) -> io::Result<Option<(u64, Vec<Entry>)>> {
+    Ok(read_cache::<(u64, Vec<Entry>)>(path)?
+        .filter(|(time, entries)| *time <= at && valid(entries, coins)))
+}
+
 pub(super) fn load(
     dir: &Path,
     coins: bool,
@@ -155,18 +194,14 @@ pub(super) fn load(
     ttl: u64,
     fetch: impl FnOnce(&str) -> Option<Value>,
 ) -> Result<(Vec<Entry>, bool), String> {
-    let (file, url) = if coins {
-        ("coins.json", coinpaprika::CATALOG)
+    let file = filename(coins);
+    let url = if coins {
+        coinpaprika::CATALOG
     } else {
-        ("currencies.json", frankfurter::CATALOG)
+        frankfurter::CATALOG
     };
     let path = dir.join(file);
-    let read = |at| {
-        Ok::<_, io::Error>(
-            read_cache::<(u64, Vec<Entry>)>(&path)?
-                .filter(|(time, entries)| *time <= at && valid(entries, coins)),
-        )
-    };
+    let read = |at| read_catalog(&path, coins, at);
     let cached = read(now).unwrap_or_default();
     let retry = path.with_extension("retry");
     let fallback = match cached {
