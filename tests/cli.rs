@@ -268,6 +268,49 @@ fn currency_suffixes_share_the_ticker_conversion_path() {
 }
 
 #[test]
+fn doctor_reports_bad_defaults_and_rejected_rows_without_exposing_data() {
+    let home = Home::new("doctor-rows");
+    home.track_requests();
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.config("default_target='PRIVATE VALUE'");
+    let report =
+        |ok| serde_json::from_str::<serde_json::Value>(&home.run("doctor --json", ok)).unwrap();
+    let q = report(false);
+    assert_eq!(q["ok"], false);
+    assert_eq!(q["warnings"][0], home.run("1 usd", false));
+    assert!(!q.to_string().contains("PRIVATE"));
+    assert!(home.run("doctor", false).contains("default_target"));
+    assert_eq!(home.run("0 usd eur", true), "0 USD = 0 EUR");
+    home.config("default_target='$MICHI'");
+    assert_eq!(report(true)["warnings"], serde_json::json!([]));
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let snapshot = serde_json::json!({
+        "EUR":{"date":utc_day(),"downloaded":now,"usd_price":1.25},
+        "PLN":{"date":utc_day(),"downloaded":now,"usd_price":-1},
+        "RUB":{"date":utc_day(),"downloaded":now+86400,"usd_price":0.01}
+    })
+    .to_string();
+    let file = home.cache().join("rates/frankfurter.json");
+    fs::write(&file, &snapshot).unwrap();
+    let q = report(false);
+    assert_eq!(q["ok"], false);
+    assert_eq!(q["quotes"]["fresh"], 1);
+    assert_eq!(q["quotes"]["errors"], 2);
+    assert!(
+        q["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("invalid quotes")
+    );
+    let text = home.run("doctor", false);
+    assert!(text.contains("2 errors") && !text.contains("PLN"));
+    assert_eq!(home.run("--offline 1 usd eur", true), "1 USD ≈ 0.8 EUR");
+    assert_eq!(fs::read_to_string(file).unwrap(), snapshot);
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn doctor_is_local_private_and_survives_a_broken_config() {
     let home = Home::new("doctor");
     home.track_requests();

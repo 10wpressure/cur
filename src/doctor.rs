@@ -86,7 +86,8 @@ impl Quotes {
                 .find(|&p| path == dir.join(fiat::file(p)))
             {
                 match fiat::read_snapshot(provider, dir, now) {
-                    Ok(rows) if !rows.is_empty() => {
+                    Ok((rows, rejected)) if !rows.is_empty() || rejected > 0 => {
+                        counts.errors += rejected;
                         for rate in rows.values() {
                             counts.count(
                                 now - rate.downloaded,
@@ -134,8 +135,15 @@ pub fn run(file: &Path, dir: &Path, now: u64, as_json: bool) -> Result<(String, 
             "Check config.toml permissions, TOML syntax and settings against config.example.toml",
         );
     }
-    let ok = config.is_some()
-        && quotes.errors == 0
+    if let Some(symbol) = config.as_ref().and_then(|c| c.default_target.as_deref())
+        && let Err(message) = crate::convert::validate_default(symbol)
+    {
+        warnings.push(message);
+    }
+    if quotes.errors > 0 {
+        warnings.push("Check the rates cache for unreadable files or invalid quotes");
+    }
+    let ok = warnings.is_empty()
         && [&fiat, &crypto]
             .iter()
             .all(|c| !matches!(c.status, "invalid" | "unreadable"));
@@ -157,9 +165,9 @@ pub fn run(file: &Path, dir: &Path, now: u64, as_json: bool) -> Result<(String, 
                 c.cache.crypto_ttl,
                 c.network.timeout
             ),
-            None => warnings.join("\n"),
+            None => "Settings unavailable".to_string(),
         };
-        format!(
+        let mut report = format!(
             "cur {version} · {}\nConfig ({source}) {}\n{settings}\nCache {}\nFiat catalog {}\nCrypto catalog {}\nQuotes {} fresh, {} stale, {} unknown, {} errors\nCrypto catalog · {CREDIT}",
             binary.display(),
             file.display(),
@@ -170,7 +178,12 @@ pub fn run(file: &Path, dir: &Path, now: u64, as_json: bool) -> Result<(String, 
             quotes.stale,
             quotes.unknown,
             quotes.errors
-        )
+        );
+        for warning in warnings {
+            report.push('\n');
+            report.push_str(warning);
+        }
+        report
     };
     Ok((output, ok))
 }

@@ -55,6 +55,18 @@ fn valid_symbol(symbol: &str) -> bool {
         && !body.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
+pub fn validate_default(symbol: &str) -> Result<(), &'static str> {
+    if valid_symbol(symbol)
+        && !symbol.contains(['+', '*', '/', '(', ')'])
+        && !symbol.starts_with('-')
+        && !symbol.eq_ignore_ascii_case("to")
+    {
+        Ok(())
+    } else {
+        Err("config.toml: default_target must be one symbol")
+    }
+}
+
 pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, String> {
     if words.is_empty() {
         return Err(USAGE.into());
@@ -97,9 +109,7 @@ pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, Stri
     let implicit = rest.is_empty();
     let targets = if implicit {
         let to = default_target.ok_or(USAGE)?;
-        if !valid_symbol(to) {
-            return Err("config.toml: default_target must be one symbol".into());
-        }
+        validate_default(to)?;
         vec![to.to_ascii_uppercase()]
     } else {
         rest.iter().map(|s| s.to_ascii_uppercase()).collect()

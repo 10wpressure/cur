@@ -19,7 +19,12 @@ all providers. It reads local files only. It cannot confirm API availability.
 
 Missing or stale data is normal and exits 0. Exit 1 indicates a configuration
 error, an invalid or unreadable catalog, or a cache read error such as a
-broken quote file. With invalid settings, freshness is unknown. Check the
+broken quote file. `quotes.errors` counts rejected rows in readable fiat
+snapshots and counts an unreadable, malformed or empty file once. Valid
+rows still contribute to the fresh or stale totals. If settings cannot be
+loaded, freshness is unknown. An invalid `default_target` produces a warning
+and exit 1 in doctor. Explicit conversions still work. The check covers
+syntax only. Use `cur search` to verify the symbol. Check the
 reported path and compare the file with [config.example.toml](../config.example.toml).
 Review local paths before sharing a report.
 

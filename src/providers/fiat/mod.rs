@@ -58,18 +58,20 @@ pub fn file(provider: Provider) -> &'static str {
 }
 
 pub fn cached(provider: Provider, dir: &Path, now: u64) -> Snapshot {
-    read_snapshot(provider, dir, now).unwrap_or_default()
+    read_snapshot(provider, dir, now).unwrap_or_default().0
 }
 
-pub fn read_snapshot(provider: Provider, dir: &Path, now: u64) -> io::Result<Snapshot> {
+pub fn read_snapshot(provider: Provider, dir: &Path, now: u64) -> io::Result<(Snapshot, usize)> {
     let mut rates: Snapshot = read_cache(&dir.join(file(provider)))?.unwrap_or_default();
+    let total = rates.len();
     rates.retain(|code, r| {
         supports(provider, code)
             && r.downloaded <= now
             && valid_date(r.date, r.downloaded)
             && positive(r.usd_price).is_some()
     });
-    Ok(rates)
+    let rejected = total - rates.len();
+    Ok((rates, rejected))
 }
 
 fn store(
@@ -81,7 +83,7 @@ fn store(
     let path = dir.join(file(provider));
     let _lock = lock_cache(&path)?;
     let now = UNIX_EPOCH.elapsed().map_err(io::Error::other)?.as_secs();
-    let mut latest = read_snapshot(provider, dir, now)?;
+    let (mut latest, _) = read_snapshot(provider, dir, now)?;
     merge(before, &mut latest, rates);
     save(&path, &serde_json::to_vec(&latest)?)
 }
