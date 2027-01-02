@@ -3,9 +3,27 @@ use crate::{catalog::Catalog, rates::positive};
 use serde_json::Value;
 
 pub const CATALOG: &str = "https://api.frankfurter.dev/v2/currencies";
-pub(super) const RATES: &str = "https://api.frankfurter.dev/v2/rates?base=USD";
+pub const RATES: &str = "https://api.frankfurter.dev/v2/rates?base=USD";
 
 pub(super) fn parse(data: &Value, now: u64, catalog: &Catalog) -> Option<Snapshot> {
+    parse_rates(data, now, catalog, None)
+}
+
+pub fn historical(
+    data: &Value,
+    now: u64,
+    catalog: &Catalog,
+    day: chrono::NaiveDate,
+) -> Option<Snapshot> {
+    parse_rates(data, now, catalog, Some(day)).filter(|rates| !rates.is_empty())
+}
+
+fn parse_rates(
+    data: &Value,
+    now: u64,
+    catalog: &Catalog,
+    day: Option<chrono::NaiveDate>,
+) -> Option<Snapshot> {
     let mut rates = Snapshot::new();
     for row in data.as_array()? {
         let code = row["quote"].as_str()?;
@@ -18,7 +36,12 @@ pub(super) fn parse(data: &Value, now: u64, catalog: &Catalog) -> Option<Snapsho
             return None;
         }
         let date = date.parse().ok()?;
-        if !valid_date(date, now) {
+        // Weekend tables can mix several publication days.
+        if let Some(expected) = day {
+            if date != expected {
+                continue;
+            }
+        } else if !valid_date(date, now) {
             return None;
         }
         let rate = Rate {

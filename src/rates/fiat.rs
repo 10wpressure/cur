@@ -59,6 +59,7 @@ pub(super) fn quotes<'a>(
                     usd_price: r.usd_price,
                     provider: Some(provider),
                     observed_at: None,
+                    effective_date: None,
                     age_seconds: age,
                     stale: age >= ttl || !r.recent(now),
                 }
@@ -73,6 +74,7 @@ pub(super) fn quotes<'a>(
                         usd_price,
                         provider: Some(provider),
                         observed_at: None,
+                        effective_date: None,
                         age_seconds,
                         stale: age_seconds >= ttl,
                     });
@@ -123,6 +125,7 @@ pub(super) fn quotes<'a>(
                     usd_price: rate.usd_price,
                     provider: Some(*provider),
                     observed_at: None,
+                    effective_date: None,
                     age_seconds: 0,
                     stale: false,
                 };

@@ -71,6 +71,20 @@ Use an alias for a ticker named TO. Use one source currency per expression. The 
 `*`, `/` and parentheses. Multiplication and division come first. The final
 amount must be finite and non-negative. Quote expressions in your shell.
 
+### Historical rates (master after 0.2.0)
+
+```sh
+cur '100+50 pln to usdt --date 2026-06-15'
+cur 25 usdt to pln --date 2026-06-15
+cur --json 100 usd eur --date 2026-01-03
+```
+
+Choose a completed UTC day. [Frankfurter](https://frankfurter.dev/) supplies
+daily fiat rates. Crypto history is [powered by CoinPaprika](https://coinpaprika.com/)
+and uses the 00:00 UTC price within the last year. If either rate is unavailable
+for that date, the conversion fails. See [history and caching](https://github.com/10wpressure/cur/blob/master/docs/configuration.md#historical-rates)
+for provider limits and offline use.
+
 ### JSON output
 
 Add `--json` before or after a query for one object on stdout.
@@ -92,7 +106,10 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
   Crypto quotes include `observed_at` (Unix seconds) when supplied by the
   provider. `age_seconds` still measures time since download.
   Both quotes are null for zero amounts or conversions to the same asset.
-  Results using central bank data also include a `sources` array for attribution.
+  Historical conversions include `requested_date` on the response and
+  `effective_date` on each non-null quote. For historical crypto,
+  `observed_at` is the Unix timestamp at midnight UTC.
+  Results using central bank or historical data also include a `sources` array for attribution.
 - `search` and `duplicates` return `matches` with symbols, IDs and overrides.
   Alias searches also return `alias` with the target and resolved ID or error.
 - `update` returns the number of distinct `symbols`.

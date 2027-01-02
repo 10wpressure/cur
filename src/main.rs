@@ -7,6 +7,7 @@ mod providers;
 mod rates;
 
 use catalog::{Catalog, Mode};
+use chrono::{DateTime, NaiveDate};
 use config::Config;
 use convert::{Item, convert};
 use serde::Serialize;
@@ -29,6 +30,7 @@ Usage
   cur doctor                 Inspect local settings and cache without network access
 
 Options
+  --date YYYY-MM-DD          Use a completed UTC day (conversions only)
   --offline                  Use cached data only. Incompatible with update
   --json                     Write one JSON object to stdout
   -h, --help                 Show this help
@@ -39,6 +41,7 @@ Examples
   cur '100 usd eth'
   cur '(100 + 50) * 2 pln usdt'
   cur '20+4,5 usdt to pln'
+  cur '100+50 pln to usdt --date 2026-06-15'
   cur '100$ rub'             $ means USD, € means EUR, ₽ means RUB
   cur 100 usd eur rub pln    PLN defaults to Polish zlotys
   cur '0.2 gram usd rub btc'
@@ -53,6 +56,8 @@ Edit ~/.config/cur/config.toml or $XDG_CONFIG_HOME/cur/config.toml.";
 #[derive(Serialize)]
 struct Response<'a, T> {
     command: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requested_date: Option<NaiveDate>,
     warnings: &'a [String],
     #[serde(flatten)]
     data: T,
@@ -64,6 +69,9 @@ impl<T: Serialize> Response<'_, T> {
             return serde_json::to_string(&self).map_err(|e| e.to_string());
         }
         let mut output = text(self.data);
+        if let Some(day) = self.requested_date {
+            output.insert_str(0, &format!("{day} · "));
+        }
         for warning in self.warnings {
             output.push_str(" · ");
             output.push_str(warning);
@@ -73,12 +81,37 @@ impl<T: Serialize> Response<'_, T> {
 }
 
 fn run(
-    words: &[&str],
+    mut args: Vec<&str>,
     json: bool,
     offline: bool,
     home: &Path,
     now: u64,
 ) -> Result<(String, bool), String> {
+    let requested_date = if let Some(index) = args.iter().position(|s| *s == "--date") {
+        let usage = "Expected --date YYYY-MM-DD for a completed UTC day";
+        let raw = *args.get(index + 1).ok_or(usage)?;
+        let day = raw.parse::<NaiveDate>().map_err(|_| usage)?;
+        let today = DateTime::from_timestamp(now as i64, 0)
+            .ok_or("Invalid system clock")?
+            .date_naive();
+        if raw.len() != 10 || day.to_string() != raw || day >= today || raw.starts_with("0000") {
+            return Err(usage.into());
+        }
+        args.drain(index..=index + 1);
+        if args.contains(&"--date") {
+            return Err("Specify --date only once".into());
+        }
+        if matches!(
+            args.first(),
+            Some(&("update" | "doctor" | "search" | "duplicates"))
+        ) {
+            return Err("--date is only supported for conversions".into());
+        }
+        Some(day)
+    } else {
+        None
+    };
+    let words = args.as_slice();
     if let Some(flag) = words.iter().find(|s| {
         s.starts_with("--")
             || (s.starts_with('-') && s.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic))
@@ -102,6 +135,7 @@ fn run(
             let symbols = catalog.entries.len();
             Response {
                 command: "update",
+                requested_date,
                 warnings: &catalog.warnings,
                 data: json!({"symbols":symbols}),
             }
@@ -112,6 +146,7 @@ fn run(
             let search = words.get(1).map(|s| s.to_ascii_uppercase());
             Response {
                 command: words[0],
+                requested_date,
                 warnings: &catalog.warnings,
                 data: catalog.list(search.as_deref()),
             }
@@ -121,11 +156,12 @@ fn run(
             let query = convert::parse(words, config.default_target.as_deref())?;
             let start = Instant::now();
             let catalog = Catalog::open(&dir, now, mode, config)?;
-            let mut results = convert(query, &dir, now, &catalog, start)?;
+            let mut results = convert(query, &dir, now, &catalog, start, requested_date)?;
             let warnings = &catalog.warnings;
             if results.len() == 1 {
                 Response {
                     command: "convert",
+                    requested_date,
                     warnings,
                     data: results.pop().unwrap(),
                 }
@@ -138,6 +174,7 @@ fn run(
                 success = results.iter().all(|item| matches!(item, Item::Success(_)));
                 Response {
                     command: "convert",
+                    requested_date,
                     warnings,
                     data: Batch { results },
                 }
@@ -188,7 +225,7 @@ fn main() {
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or_default()
                     .as_secs();
-                run(&words, json, offline, &home, now)
+                run(words, json, offline, &home, now)
             }),
     };
     match result {

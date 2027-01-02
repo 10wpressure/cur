@@ -1,16 +1,18 @@
 mod fiat;
+mod history;
 
 use crate::{
     catalog::Catalog,
     io::{download, lock_cache, read_cache, save},
     providers::{Provider, coingecko, coinpaprika},
 };
+use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
     thread,
     time::{Duration, Instant, UNIX_EPOCH},
 };
@@ -33,6 +35,8 @@ pub struct Quote {
     pub stale: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub observed_at: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective_date: Option<NaiveDate>,
 }
 
 pub fn quotes<'a>(
@@ -41,29 +45,40 @@ pub fn quotes<'a>(
     now: u64,
     catalog: &Catalog,
     start: Instant,
+    date: Option<NaiveDate>,
 ) -> BTreeMap<Asset<'a>, Result<Quote, String>> {
+    let historical = OnceLock::new();
     let fiat = LazyLock::new(|| fiat::quotes(assets, dir, now, catalog, start));
     let fetch = |provider, id: &str, timeout| match provider {
         Provider::CoinPaprika => coinpaprika::price(id, &download(&coinpaprika::url(id), timeout)?),
         Provider::CoinGecko => coingecko::price(id, &download(&coingecko::url(id), timeout)?),
         _ => None,
     };
-    let quote = |asset: Asset| match asset {
-        Asset::Fiat("USD") => Ok(Quote {
+    let quote = |asset: Asset| match (asset, date) {
+        (Asset::Fiat("USD"), _) => Ok(Quote {
             usd_price: 1.,
             provider: None,
+            effective_date: date,
             observed_at: None,
             age_seconds: 0,
             stale: false,
         }),
-        Asset::Fiat(code) => fiat.get(code).copied().ok_or_else(|| {
+        (Asset::Fiat(code), Some(day)) => historical
+            .get_or_init(|| history::fiat(dir, now, catalog, day))
+            .as_ref()
+            .map_err(Clone::clone)?
+            .get(code)
+            .copied()
+            .ok_or_else(|| format!("No rate for {code} on {day}")),
+        (Asset::Coin(key), Some(day)) => history::coin(dir, now, catalog, day, key),
+        (Asset::Fiat(code), None) => fiat.get(code).copied().ok_or_else(|| {
             if catalog.offline {
                 format!("No cached rate for {code}")
             } else {
                 format!("No live or cached rate for {code}")
             }
         }),
-        Asset::Coin(key) => coin_quote(key, dir, now, catalog, start, fetch),
+        (Asset::Coin(key), None) => coin_quote(key, dir, now, catalog, start, fetch),
     };
     let mut prices = BTreeMap::new();
     // Keep two concurrent lookups at most, even for a long list of targets.
@@ -139,6 +154,7 @@ impl CoinRate {
             age_seconds: now.saturating_sub(self.downloaded),
             provider: Some(provider),
             observed_at: self.observed_at,
+            effective_date: None,
             stale,
         }
     }

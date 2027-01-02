@@ -382,11 +382,154 @@ fn optional_to_is_a_separator_only_in_conversions() {
     assert!(!home.0.join("requests").exists());
 }
 
+fn utc_day() -> chrono::NaiveDate {
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    chrono::DateTime::from_timestamp(now as i64, 0)
+        .unwrap()
+        .date_naive()
+}
+
+#[test]
+fn history_requires_one_completed_day_before_any_lookup() {
+    let home = Home::new("invalid-date");
+    home.track_requests();
+    for query in [
+        "1 usd eur --date",
+        "1 usd eur --date 2024-2-01",
+        "1 usd eur --date 2025-02-29",
+        "1 usd eur --date 9999-01-01",
+        "--date 2020-01-02 1 usd eur --date 2020-01-03",
+        "update --date 2020-01-01",
+        "doctor --date 2020-01-01",
+        "--date 2020-01-01 search ton",
+        &format!("1 usd eur --date {}", utc_day()),
+    ] {
+        let error: serde_json::Value =
+            serde_json::from_str(&home.run(&format!("--json {query}"), false)).unwrap();
+        assert!(
+            error["error"].as_str().unwrap().contains("--date"),
+            "{query}"
+        );
+        assert!(error.get("results").is_none());
+    }
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
+fn dated_card_conversions_use_exact_prices_in_both_directions() {
+    let home = Home::new("psn-history");
+    home.seed("currencies.json", FX);
+    home.seed(
+        "coins.json",
+        r#"[{"symbol":"USDT","id":"usdt-tether"},{"symbol":"PLN","id":"pln-token"}]"#,
+    );
+    home.seed("rates/fiat-PLN.json", "0.5");
+    home.seed("rates/coin-usdt-tether.json", "2");
+    home.config("default_target='PLN'\n[providers]\nfiat=['frankfurter']");
+    let day = utc_day().pred_opt().unwrap();
+    home.mock_curl(r#"case "$url" in
+        */rates\?base=USD\&date=$YESTERDAY) echo '[{"base":"USD","quote":"PLN","date":"$YESTERDAY","rate":4},{"base":"USD","quote":"EUR","date":"$YESTERDAY","rate":0.8}]' ;;
+        */tickers/usdt-tether/historical\?start=$YESTERDAY\&end=$TODAY\&interval=1d\&limit=1) echo '[{"timestamp":"$YESTERDAYT00:00:00Z","price":1}]' ;;
+        *) exit 28 ;;
+    esac"#);
+    let calls = || fs::read_to_string(home.0.join("requests")).unwrap();
+    let q: serde_json::Value = serde_json::from_str(&home.run(
+        &format!("--json (100+50)*2 pln to usdt eur usdt --date {day}"),
+        true,
+    ))
+    .unwrap();
+    assert_eq!(q["requested_date"], day.to_string());
+    let rows = &q["results"];
+    assert_eq!(rows[0]["result"], 75.);
+    assert_eq!(rows[1]["result"], 60.);
+    assert_eq!(rows[0], rows[2]);
+    assert_eq!(rows[0]["from_quote"]["effective_date"], day.to_string());
+    assert_eq!(
+        rows[0]["to_quote"]["observed_at"],
+        day.and_hms_opt(0, 0, 0).unwrap().and_utc().timestamp()
+    );
+    assert_eq!(rows[0]["to_quote"]["provider"], "coinpaprika");
+    assert_eq!(calls().lines().count(), 2);
+    let text = home.args(
+        &["--date", &day.to_string(), "20+4,5", "usdt", "--offline"],
+        true,
+    );
+    assert!(
+        text.starts_with(&format!("{day} · 24.5 USDT ≈ 98 PLN"))
+            && text.contains("CoinPaprika")
+            && text.contains("Frankfurter")
+            && text.contains(&day.to_string())
+    );
+    assert_eq!(home.run("--offline 1 usdt pln", true), "1 USDT ≈ 4 PLN");
+    home.run(
+        &format!("--offline 1 usd pln --date {}", day.pred_opt().unwrap()),
+        false,
+    );
+    home.config("[cache]\ncrypto_ttl=0\nfiat_ttl=0");
+    for code in ["pln", "usdt"] {
+        assert!(
+            home.run(&format!("--offline 1 {code} usd --date {day}"), false)
+                .contains("offline history")
+        );
+    }
+    home.config("[providers]\ncrypto=['coingecko']");
+    assert!(
+        home.run(&format!("1 usdt usd --date {day}"), false)
+            .contains("CoinPaprika")
+    );
+    assert_eq!(calls().lines().count(), 2);
+}
+
+#[test]
+fn historical_rates_never_substitute_current_or_adjacent_days() {
+    let home = Home::new("dated-missing");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.seed("rates/fiat-EUR.json", "1.25");
+    home.seed("rates/coin-btc-bitcoin.json", "50000");
+    home.mock_curl(
+        r#"case "$url" in
+        *date=2020-01-04) echo '[{"base":"USD","quote":"EUR","date":"2020-01-04","rate":0.91},{"base":"USD","quote":"PLN","date":"2020-01-03","rate":4}]' ;;
+        */rates*) echo '[{"base":"USD","quote":"EUR","date":"$TODAY","rate":2}]' ;;
+        */tickers/btc-bitcoin/*) echo '[{"timestamp":"$TODAYT00:00:00Z","price":11}]' ;;
+        *) exit 28 ;;
+    esac"#,
+    );
+    let day = utc_day().pred_opt().unwrap();
+    let text = home.run("100 usd eur --date 2020-01-04", true);
+    assert!(text.contains("91 EUR") && text.contains("2020-01-04"));
+    let missing = home.run("--offline 100 usd pln --date 2020-01-04", false);
+    assert!(missing.contains("PLN") && missing.contains("2020-01-04"));
+    let q: serde_json::Value = serde_json::from_str(
+        &home.run(&format!("--date {day} --json 1 usd eur btc eth usd"), false),
+    )
+    .unwrap();
+    for row in &q["results"].as_array().unwrap()[..3] {
+        assert!(row["error"].as_str().unwrap().contains(&day.to_string()));
+        assert!(row.get("result").is_none());
+    }
+    assert_eq!(q["results"][3]["result"], 1.);
+    assert!(
+        !home
+            .cache()
+            .join("history/v1")
+            .join(day.to_string())
+            .exists()
+    );
+    assert!(
+        home.run("1 btc usd --date 2000-01-01", false)
+            .contains("outside")
+    );
+    home.run(&format!("--offline --date {day} 1 btc usd"), false);
+    let calls = fs::read_to_string(home.0.join("requests")).unwrap();
+    assert_eq!(calls.lines().count(), 4, "{calls}");
+}
+
 #[test]
 fn unknown_options_never_convert_or_call_providers() {
     let home = Home::new("options");
     home.track_requests();
-    for flag in ["--ofline", "--jsno", "--date", "-x"] {
+    for flag in ["--ofline", "--jsno", "--dat", "-x"] {
         let message = home.run(&format!("100 usd eur {flag} 2026-01-01"), false);
         assert!(message.contains(flag) && !message.contains('≈'));
         let q: serde_json::Value =

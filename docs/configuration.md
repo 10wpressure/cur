@@ -130,6 +130,33 @@ names of the same asset. Unmapped assets skip
 CoinGecko. With no coin catalog at all, supported built-in symbol/ID pairs
 explicitly pinned in `[overrides]` can still be used when CoinGecko is enabled.
 
+## Historical rates
+
+On master after 0.2.0, add `--date YYYY-MM-DD` to a conversion. Use a
+completed UTC day. Symbols follow the current catalogs, aliases and exact
+overrides. Check the ID with `cur search` if a coin changed names. A delisted
+asset may be unavailable. The amount is calculated locally.
+
+- [Frankfurter](https://frankfurter.dev/) supplies one daily USD table.
+  Each requested currency must have a row for the exact date, including on
+  weekends. Direct bank endpoints are never used for dated conversions.
+- Crypto history is [powered by CoinPaprika](https://coinpaprika.com/).
+  Enable `coinpaprika` in `providers.crypto` to use it. The CLI requests a
+  [daily price by coin ID](https://docs.coinpaprika.com/api-reference/tickers/get-historical-ticks-for-a-specific-coin)
+  at 00:00 UTC within the last 365 days. Free access is for
+  [personal, non-commercial use](https://docs.coinpaprika.com/faq). The
+  provider's [history window](https://coinpaprika.com/api/historical-data)
+  and each coin's coverage can further limit availability.
+- Mixed pairs combine a daily rate with a midnight price. The result is an
+  estimate for that day. No current price or neighboring day can fill a gap.
+
+The usual symbol catalogs are shared. Historical quotes use a separate
+`history/v1/YYYY-MM-DD/` directory under the cache. Reuse lasts for
+`fiat_ttl` or `crypto_ttl` seconds, capped at 300 seconds for crypto.
+A zero TTL disables reuse and storage of new historical quotes for that kind.
+With `--offline`, the exact date must still be in cache and within its TTL.
+`cur doctor` counts only the regular quote files under `rates/`.
+
 ## Cache and timeouts
 
 Refreshes happen when you run `cur`. There is no background polling.

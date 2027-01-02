@@ -157,6 +157,7 @@ pub fn convert(
     now: u64,
     catalog: &Catalog,
     start: Instant,
+    date: Option<chrono::NaiveDate>,
 ) -> Result<Vec<Item>, String> {
     let src = catalog.resolve(&from)?;
     let destinations: Vec<_> = targets
@@ -178,7 +179,7 @@ pub fn convert(
             assets.extend([src, dst]);
         }
     }
-    let prices = quotes(&assets, dir, now, catalog, start);
+    let prices = quotes(&assets, dir, now, catalog, start, date);
     let single = targets.len() == 1;
     let mut results = Vec::with_capacity(targets.len());
     for (to, dst) in targets.into_iter().zip(destinations) {
@@ -233,6 +234,10 @@ fn conversion(
     let mut sources = Vec::new();
     for quote in [a, b] {
         let source = match quote.provider {
+            Some(Provider::Frankfurter) if quote.effective_date.is_some() => "Frankfurter",
+            Some(Provider::CoinPaprika) if quote.effective_date.is_some() => {
+                "Powered by CoinPaprika https://coinpaprika.com (00:00 UTC)"
+            }
             Some(Provider::Cbr) => "via https://www.cbr.ru/",
             Some(Provider::Ecb) => "derived from ECB",
             _ => continue,
@@ -323,6 +328,7 @@ mod tests {
                 101,
                 &catalog,
                 Instant::now(),
+                None,
             )
         };
         let run = |s| check(s).unwrap().pop().unwrap().text();
