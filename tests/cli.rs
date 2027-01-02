@@ -789,6 +789,64 @@ fn fresh_fallback_skips_network_even_with_expired_primary() {
 }
 
 #[test]
+fn crypto_retries_are_scoped_to_failed_requests_with_a_fallback() {
+    let home = Home::new("quote-retry");
+    home.seed("coins.json", COINS);
+    home.seed("currencies.json", FIAT);
+    let file = home.cache().join("rates/coin-btc-bitcoin.json");
+    fs::write(&file, "[1,20]").unwrap();
+    home.track_requests();
+    let calls = || {
+        fs::read_to_string(home.0.join("requests"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    assert!(home.run("1 btc usd", true).contains("cached"));
+    assert_eq!(calls(), 2);
+    let retry = file.with_extension("retry");
+    let stamp = fs::read_to_string(&retry).unwrap();
+    let q: serde_json::Value = serde_json::from_str(&home.run("--json 2 btc usd", true)).unwrap();
+    assert_eq!(q["result"], 40.);
+    assert_eq!(q["from_quote"]["stale"], true);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "[1,20]");
+    home.run("--offline 3 btc usd", true);
+    home.run("doctor", true);
+    assert_eq!(fs::read_to_string(&retry).unwrap(), stamp);
+    assert_eq!(calls(), 2);
+    home.run("1 eth usd", false);
+    assert_eq!(calls(), 4);
+    assert!(!home.cache().join("rates/coin-eth-ethereum.retry").exists());
+    home.config("[cache]\ncrypto_ttl=0");
+    home.run("1 btc usd", true);
+    assert_eq!(calls(), 6);
+    home.config("");
+    fs::remove_file(&file).unwrap();
+    home.run("1 btc usd", false);
+    assert_eq!(calls(), 8);
+    fs::write(&file, "[1,20]").unwrap();
+    fs::write(home.cache().join("rates/coingecko-bitcoin.retry"), "0").unwrap();
+    home.mock_curl(r#"echo '{"bitcoin":{"usd":42}}'"#);
+    assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 42 USD · CoinGecko");
+    assert_eq!(calls(), 9);
+    assert_eq!(home.run("2 btc usd", true), "2 BTC ≈ 84 USD · CoinGecko");
+    assert_eq!(calls(), 9);
+}
+
+#[test]
+fn invalid_crypto_data_does_not_suppress_another_attempt() {
+    let home = Home::new("quote-invalid");
+    home.seed("coins.json", COINS);
+    home.seed("currencies.json", FIAT);
+    home.config("[providers]\ncrypto=['coinpaprika']");
+    fs::write(home.cache().join("rates/coin-btc-bitcoin.json"), "[0,11]").unwrap();
+    home.mock_curl("echo invalid");
+    assert!(home.run("1 btc usd", true).contains("cached"));
+    home.mock_curl(r#"echo '{"id":"btc-bitcoin","quotes":{"USD":{"price":15}}}'"#);
+    assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 15 USD");
+}
+
+#[test]
 fn failed_catalog_refresh_is_not_repeated_by_the_next_process() {
     let home = Home::new("catalog-retry");
     home.track_requests();

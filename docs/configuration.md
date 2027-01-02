@@ -255,6 +255,13 @@ If a catalog refresh fails, `cur` uses the last valid copy and waits up to
 usable copy, a zero catalog TTL or an explicit `cur update`, `cur` tries
 the network immediately.
 
+After a failed crypto price request, cur waits up to 10 seconds before
+retrying that provider and asset if a cached price is available. A shorter
+`crypto_ttl` caps the wait. This can delay noticing a provider's recovery.
+A fresh price or a working fallback still takes precedence. With no usable
+price or a zero TTL, the next request can retry immediately. This applies
+only to current crypto prices. Offline conversions never record failures.
+
 A stale catalog warning concerns the list of symbols and IDs. Quotes have
 their own freshness checks. If a quote refresh fails, `cur` can use a cached
 price and reports its age separately. Age measures time since download.

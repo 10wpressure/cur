@@ -3,7 +3,7 @@ mod history;
 
 use crate::{
     catalog::Catalog,
-    io::{download, lock_cache, read_cache, save},
+    io::{download_bytes, lock_cache, read_cache, save},
     providers::{Provider, coingecko, coinpaprika},
 };
 use chrono::NaiveDate;
@@ -49,11 +49,6 @@ pub fn quotes<'a>(
 ) -> BTreeMap<Asset<'a>, Result<Quote, String>> {
     let historical = OnceLock::new();
     let fiat = LazyLock::new(|| fiat::quotes(assets, dir, now, catalog, start));
-    let fetch = |provider, id: &str, timeout| match provider {
-        Provider::CoinPaprika => coinpaprika::price(id, &download(&coinpaprika::url(id), timeout)?),
-        Provider::CoinGecko => coingecko::price(id, &download(&coingecko::url(id), timeout)?),
-        _ => None,
-    };
     let quote = |asset: Asset| match (asset, date) {
         (Asset::Fiat("USD"), _) => Ok(Quote {
             usd_price: 1.,
@@ -78,7 +73,7 @@ pub fn quotes<'a>(
                 format!("No live or cached rate for {code}")
             }
         }),
-        (Asset::Coin(key), None) => coin_quote(key, dir, now, catalog, start, fetch),
+        (Asset::Coin(key), None) => coin_quote(key, dir, now, catalog, start, fetch_coin),
     };
     let mut prices = BTreeMap::new();
     // Keep two concurrent lookups at most, even for a long list of targets.
@@ -186,13 +181,44 @@ fn attempt_timeout(budget: Duration, elapsed: Duration, reserve: bool) -> Durati
     if reserve { remaining / 2 } else { remaining }
 }
 
+enum FetchError {
+    Network,
+    Invalid,
+}
+
+fn fetch_coin(
+    provider: Provider,
+    id: &str,
+    timeout: Duration,
+) -> Result<(f64, Option<u64>), FetchError> {
+    let get = |url: &str| {
+        let bytes = download_bytes(url, timeout).ok_or(FetchError::Network)?;
+        serde_json::from_slice(&bytes).map_err(|_| FetchError::Invalid)
+    };
+    match provider {
+        Provider::CoinPaprika => coinpaprika::price(id, &get(&coinpaprika::url(id))?),
+        Provider::CoinGecko => coingecko::price(id, &get(&coingecko::url(id))?),
+        _ => unreachable!("validated crypto provider"),
+    }
+    .ok_or(FetchError::Invalid)
+}
+
+fn record_failure(file: &Path, before: Option<CoinRate>, now: u64) -> io::Result<()> {
+    let _lock = lock_cache(file)?;
+    // A concurrent successful refresh supersedes this failure.
+    if read_cache::<CoinRate>(file)? == before {
+        save(&file.with_extension("retry"), now.to_string().as_bytes())?;
+    }
+    Ok(())
+}
+
 fn coin_quote(
     key: &str,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
     start: Instant,
-    mut fetch: impl FnMut(Provider, &str, Duration) -> Option<(f64, Option<u64>)>,
+    mut fetch: impl FnMut(Provider, &str, Duration) -> Result<(f64, Option<u64>), FetchError>,
 ) -> Result<Quote, String> {
     let config = &catalog.config;
     let providers = &config.providers.crypto;
@@ -271,8 +297,29 @@ fn coin_quote(
             if timeout.as_millis() == 0 {
                 return None;
             }
-            let (price, observed) = fetch(provider, id, timeout)?;
-            candidate(price, observed)
+            let retry = ttl > 0 && fallback.is_some();
+            if retry
+                && read_cache::<u64>(&file.with_extension("retry"))
+                    .ok()
+                    .flatten()
+                    .is_some_and(|failed| {
+                        failed <= now
+                            && now - failed < ttl.min(10)
+                            && before.is_none_or(|r| r.downloaded < failed)
+                    })
+            {
+                return None;
+            }
+            match fetch(provider, id, timeout) {
+                Ok((price, observed)) => candidate(price, observed),
+                Err(FetchError::Network) if retry => {
+                    if let Err(e) = record_failure(&file, before, now) {
+                        eprintln!("Could not record failed refresh for {id}: {e}");
+                    }
+                    None
+                }
+                Err(_) => None,
+            }
         }) else {
             continue;
         };
@@ -311,6 +358,8 @@ mod tests {
         }
         let newer = sample(101, 3.);
         assert_eq!(store_coin(&file, Some(winner), newer).unwrap(), Some(newer));
+        record_failure(&file, Some(winner), 102).unwrap();
+        assert!(!file.with_extension("retry").exists());
         fs::remove_file(&file).unwrap();
         fs::remove_file(file.with_extension("lock")).unwrap();
     }
@@ -331,7 +380,7 @@ mod tests {
         let cat = Catalog::default();
         let cold = coin_quote("btc-bitcoin", &dir, 100, &cat, start, |_, _, timeout| {
             assert_eq!(timeout, budget);
-            Some((100., None))
+            Ok((100., None))
         })
         .unwrap();
         assert!(!cold.stale);
@@ -351,9 +400,14 @@ mod tests {
         let cat = Catalog::default();
         let asset = "btc-bitcoin";
         let ttl = cat.config.cache.crypto_ttl;
-        assert!(coin_quote(asset, &dir, 100, &cat, Instant::now(), |_, _, _| None).is_err());
+        assert!(
+            coin_quote(asset, &dir, 100, &cat, Instant::now(), |_, _, _| Err(
+                FetchError::Network
+            ))
+            .is_err()
+        );
         coin_quote(asset, &dir, 100, &cat, Instant::now(), |_, _, _| {
-            Some((2., None))
+            Ok((2., None))
         })
         .unwrap();
         let fresh = coin_quote(asset, &dir, 99 + ttl, &cat, Instant::now(), |_, _, _| {
@@ -364,21 +418,24 @@ mod tests {
             (fresh.usd_price, fresh.age_seconds, fresh.stale),
             (2., ttl - 1, false)
         );
-        let stale =
-            coin_quote(asset, &dir, 100 + ttl, &cat, Instant::now(), |_, _, _| None).unwrap();
+        let stale = coin_quote(asset, &dir, 100 + ttl, &cat, Instant::now(), |_, _, _| {
+            Err(FetchError::Network)
+        })
+        .unwrap();
         assert_eq!(
             (stale.usd_price, stale.age_seconds, stale.stale),
             (2., ttl, true)
         );
+        let waiting = coin_quote(asset, &dir, 109 + ttl, &cat, Instant::now(), |_, _, _| {
+            panic!("retry too early")
+        })
+        .unwrap();
+        assert!(waiting.stale);
+        assert_eq!(waiting.age_seconds, ttl + 9);
         assert_eq!(
-            coin_quote(
-                asset,
-                &dir,
-                101 + ttl,
-                &cat,
-                Instant::now(),
-                |_, _, _| Some((3., None))
-            )
+            coin_quote(asset, &dir, 110 + ttl, &cat, Instant::now(), |_, _, _| Ok(
+                (3., None)
+            ))
             .unwrap()
             .usd_price,
             3.
@@ -398,9 +455,9 @@ mod tests {
         let quote = coin_quote(btc, &dir, 100, &cat, Instant::now(), |p, id, _| {
             calls.push((p, id.to_owned()));
             if p == CoinPaprika {
-                Some((0., None))
+                Ok((0., None))
             } else {
-                Some((2., None))
+                Ok((2., None))
             }
         })
         .unwrap();
@@ -423,11 +480,16 @@ mod tests {
             );
         }
         cat.config.providers.crypto = vec![CoinPaprika];
-        assert!(coin_quote(btc, &dir, 102, &cat, Instant::now(), |_, _, _| None).is_err());
+        assert!(
+            coin_quote(btc, &dir, 102, &cat, Instant::now(), |_, _, _| Err(
+                FetchError::Network
+            ))
+            .is_err()
+        );
         cat.config.providers.crypto.push(CoinGecko);
         cat.config.cache.crypto_ttl = 0;
         assert_eq!(
-            coin_quote(btc, &dir, 103, &cat, Instant::now(), |_, _, _| Some((
+            coin_quote(btc, &dir, 103, &cat, Instant::now(), |_, _, _| Ok((
                 3., None
             )))
             .unwrap()
@@ -448,7 +510,10 @@ mod tests {
                 .usd_price,
             2.
         );
-        let stale = coin_quote(btc, &dir, 500, &cat, Instant::now(), |_, _, _| None).unwrap();
+        let stale = coin_quote(btc, &dir, 500, &cat, Instant::now(), |_, _, _| {
+            Err(FetchError::Network)
+        })
+        .unwrap();
         assert_eq!(
             (stale.usd_price, stale.age_seconds, stale.stale),
             (3., 397, true)
@@ -471,7 +536,7 @@ mod tests {
         assert!(
             coin_quote(btc, &dir, 102, &cat, Instant::now(), |_, id, _| {
                 assert_eq!(id, "custom");
-                None
+                Err(FetchError::Network)
             })
             .is_err()
         );
