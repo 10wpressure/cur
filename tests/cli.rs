@@ -383,6 +383,21 @@ fn optional_to_is_a_separator_only_in_conversions() {
 }
 
 #[test]
+fn unknown_options_never_convert_or_call_providers() {
+    let home = Home::new("options");
+    home.track_requests();
+    for flag in ["--ofline", "--jsno", "--date", "-x"] {
+        let message = home.run(&format!("100 usd eur {flag} 2026-01-01"), false);
+        assert!(message.contains(flag) && !message.contains('≈'));
+        let q: serde_json::Value =
+            serde_json::from_str(&home.args(&["--json", flag, "1", "usd", "eur"], false)).unwrap();
+        assert_eq!(q, serde_json::json!({"error":message}));
+    }
+    assert!(home.run("-1 usd eur", false).contains("Invalid amount"));
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

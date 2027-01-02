@@ -79,6 +79,12 @@ fn run(
     home: &Path,
     now: u64,
 ) -> Result<(String, bool), String> {
+    if let Some(flag) = words.iter().find(|s| {
+        s.starts_with("--")
+            || (s.starts_with('-') && s.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic))
+    }) {
+        return Err(format!("Unknown option {flag}. Run cur --help"));
+    }
     if offline && words == ["update"] {
         return Err("Cannot update catalogs with --offline".into());
     }
