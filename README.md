@@ -51,7 +51,8 @@ cur --version     # Print the installed version
 ```
 
 On master after 0.2.0, try `cur 100 usd eur rub pln` or
-`cur '0.2 gram usd rub btc'`. Results appear on one line in input order.
+`cur '0.2 gram usd rub btc'`. PLN defaults to Polish zlotys.
+Results appear on one line in input order.
 With multiple targets, `--json` returns an ordered `results` array. Each item
 has the usual conversion fields or `to` and `error`. A failed target keeps
 the other results and sets the exit status to 1. Repeated targets share quotes.

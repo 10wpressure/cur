@@ -33,6 +33,10 @@ destination.
 
 ## Resolve a shared symbol
 
+On master after 0.2.0, `PLN` defaults to Polish zlotys (`fiat:PLN`) even with
+an older config. An explicit override takes precedence. If the selected ID
+is missing, cur stops that conversion. Use `cur search pln` to check IDs.
+
 ```sh
 cur search ron
 cur duplicates
@@ -212,7 +216,7 @@ base currency. Search results and duplicate detection then cover only the
 available data. A configured override must still match. `cur update` fails
 unless both catalogs refresh.
 
-When a catalog is missing, `BOB`, `LKR`, `MNT`, `RON`, `SCR`, `SOS` and `SYP`
+When a catalog is missing, `BOB`, `ERN`, `LKR`, `MAD`, `MNT`, `RON`, `SCR`, `SOS` and `SYP`
 require a matching override because fiat and crypto assets have shared
 these symbols. This safeguard covers known overlaps only. Pin any other
 shared symbols you use, since a missing catalog can hide new conflicts.

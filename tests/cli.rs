@@ -377,6 +377,43 @@ fn bundled_and_installed_mappings_agree() {
 }
 
 #[test]
+fn zlotys_never_switch_to_a_token_with_missing_catalogs() {
+    for (fiat, coins) in [(true, true), (true, false), (false, true)] {
+        let home = Home::new("pln");
+        home.track_requests();
+        home.config("default_target='PLN'");
+        if fiat {
+            home.seed("currencies.json", r#"[{"symbol":"USD","id":"fiat:USD"},{"symbol":"PLN","id":"fiat:PLN"},{"symbol":"MAD","id":"fiat:MAD"},{"symbol":"ERN","id":"fiat:ERN"}]"#);
+            home.seed("rates/fiat-PLN.json", "0.25");
+        }
+        if coins {
+            home.seed("coins.json",r#"[{"symbol":"PLN","id":"pln-token"},{"symbol":"MAD","id":"mad-token"},{"symbol":"ERN","id":"ern-token"}]"#);
+            home.seed("rates/coin-pln-token.json", "5");
+        }
+        for code in ["mad", "ern"] {
+            assert!(
+                home.run(&format!("--offline 1 {code} usd"), false)
+                    .contains("Ambiguous")
+            );
+        }
+        let result = home.run("--offline 1 pln usd", fiat);
+        assert!(result.contains(if fiat { "0.25 USD" } else { "fiat:PLN" }));
+        let batch: serde_json::Value =
+            serde_json::from_str(&home.run("--offline --json 1 usd pln mad", false)).unwrap();
+        assert_eq!(batch["results"][0]["result"].as_f64(), fiat.then_some(4.));
+        assert!(!home.0.join("requests").exists());
+        let result = home.run("1 usd", fiat);
+        assert!(result.contains(if fiat { "4 PLN" } else { "fiat:PLN" }));
+        home.config("[overrides]\nPLN='pln-token'");
+        assert!(home.run("--offline 1 pln usd", coins).contains(if coins {
+            "5 USD"
+        } else {
+            "pln-token"
+        }));
+    }
+}
+
+#[test]
 fn shared_symbols_require_a_choice_even_on_cold_start() {
     for (fiat, coins) in [(true, false), (false, true), (true, true)] {
         let home = Home::new("overlap");

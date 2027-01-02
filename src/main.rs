@@ -38,7 +38,7 @@ Examples
   cur 0.5 btc eur
   cur '100 usd eth'
   cur '100$ rub'             $ means USD, € means EUR, ₽ means RUB
-  cur 100 usd eur rub pln
+  cur 100 usd eur rub pln    PLN defaults to Polish zlotys
   cur '0.2 gram usd rub btc'
   cur search sol
   cur --offline 0.2 gram rub

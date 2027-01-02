@@ -47,6 +47,7 @@ ATOM = "atom-cosmos"
 # Keep the original fiat mappings for symbols also used by crypto assets.
 BOB = "fiat:BOB"
 MNT = "fiat:MNT"
+PLN = "fiat:PLN"
 RON = "fiat:RON"
 SOS = "fiat:SOS"
 SCR = "fiat:SCR"

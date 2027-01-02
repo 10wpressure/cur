@@ -53,12 +53,16 @@ impl Catalog {
         })?;
         let id = match self.config.overrides.get(&code) {
             Some(id) if ids.contains(id) => id,
-            Some(id) => return Err(format!("config.toml: {id} not found for {code}")),
+            Some(id) => {
+                return Err(format!(
+                    "config.toml: {id} not found for {code}. Run cur search {code} and check [overrides]"
+                ));
+            }
             // shortcut: known fiat/coin collisions only, expand when new overlaps are confirmed.
             None if self.incomplete
                 && matches!(
                     code.as_str(),
-                    "BOB" | "LKR" | "MNT" | "RON" | "SCR" | "SOS" | "SYP"
+                    "BOB" | "ERN" | "LKR" | "MAD" | "MNT" | "RON" | "SCR" | "SOS" | "SYP"
                 ) =>
             {
                 return Err(format!(

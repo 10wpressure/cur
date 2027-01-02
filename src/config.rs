@@ -98,7 +98,7 @@ impl Config {
             }
             Err(e) => return Err(format!("config.toml: {e}")),
         };
-        let config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;
+        let mut config: Self = toml::from_str(&text).map_err(|e| format!("config.toml: {e}"))?;
         let crypto = &config.providers.crypto;
         if crypto.is_empty()
             || crypto.iter().enumerate().any(|(i, p)| {
@@ -140,6 +140,11 @@ impl Config {
                 ));
             }
         }
+        // Older configs predate the PLN token. Never switch zlotys to crypto on a partial catalog.
+        config
+            .overrides
+            .entry("PLN".into())
+            .or_insert_with(|| "fiat:PLN".into());
         Ok(config)
     }
 }
