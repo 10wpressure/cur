@@ -31,6 +31,10 @@ always wins. Aliases and overrides work as usual. Copy the full example
 first to keep the bundled mappings. Leave the option unset to require a
 destination.
 
+Keep the leading dollar sign on tickers such as `$MICHI`. Quote the query
+in a shell to avoid variable expansion, for example `cur '1 $MICHI usd'`.
+In `cur '10$ $MICHI'` the suffix means USD and the prefix belongs to the token.
+
 ## Resolve a shared symbol
 
 On master after 0.2.0, `PLN` defaults to Polish zlotys (`fiat:PLN`) even with

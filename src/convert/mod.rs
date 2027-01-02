@@ -46,6 +46,15 @@ pub struct Query {
     implicit: bool,
 }
 
+fn valid_symbol(symbol: &str) -> bool {
+    // A leading dollar belongs to the ticker. Only a suffix on the amount denotes USD.
+    let body = symbol.strip_prefix('$').unwrap_or(symbol);
+    !body.is_empty()
+        && symbol.len() <= 64
+        && !body.contains(['$', '€', '₽', '¥', '£'])
+        && !body.chars().any(|c| c.is_control() || c.is_whitespace())
+}
+
 pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, String> {
     if words.is_empty() {
         return Err(USAGE.into());
@@ -88,11 +97,7 @@ pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, Stri
     let implicit = rest.is_empty();
     let targets = if implicit {
         let to = default_target.ok_or(USAGE)?;
-        if to.is_empty()
-            || to.len() > 64
-            || to.contains(char::is_whitespace)
-            || to.contains(char::is_control)
-        {
+        if !valid_symbol(to) {
             return Err("config.toml: default_target must be one symbol".into());
         }
         vec![to.to_ascii_uppercase()]
@@ -108,11 +113,7 @@ pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, Stri
     }
     if !std::iter::once(from)
         .chain(targets.iter().map(String::as_str))
-        .all(|s| {
-            s.len() <= 64
-                && !s.chars().any(char::is_control)
-                && !s.contains(['$', '€', '₽', '¥', '£'])
-        })
+        .all(valid_symbol)
     {
         return Err(USAGE.into());
     }

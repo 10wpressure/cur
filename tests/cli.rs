@@ -188,6 +188,47 @@ fn offline_never_refreshes_catalogs_or_prices() {
 }
 
 #[test]
+fn dollar_tickers_are_distinct_from_usd_and_unprefixed_tokens() {
+    let home = Home::new("dollar-token");
+    home.track_requests();
+    for query in [
+        "1 $ usd",
+        "1 $$michi usd",
+        "1 usd $",
+        "1 michi$ usd",
+        "1 $€ usd",
+    ] {
+        home.run(query, false);
+    }
+    assert!(!home.0.join("requests").exists());
+    home.seed("currencies.json", FIAT);
+    home.seed(
+        "coins.json",
+        r#"[{"symbol":"$MICHI","id":"michi-michicoin"},{"symbol":"MICHI","id":"michi-other"}]"#,
+    );
+    home.seed("rates/coin-michi-michicoin.json", "2");
+    home.seed("rates/coin-michi-other.json", "4");
+    home.config("default_target='$michi'\n[aliases]\nCAT='$MICHI'");
+    assert!(
+        home.run("--offline search $michi", true)
+            .contains("$MICHI: michi-michicoin")
+    );
+    assert_eq!(home.run("1 $michi usd", true), "1 $MICHI ≈ 2 USD");
+    assert_eq!(
+        home.run("4 usd", true),
+        home.args(&["4", "usd", "to", "$michi"], true)
+    );
+    assert_eq!(home.run("4$ $michi", true), "4 USD ≈ 2 $MICHI");
+    let q: serde_json::Value =
+        serde_json::from_str(&home.run("--json 4 usd $michi michi cat", true)).unwrap();
+    assert_eq!(q["results"][0]["to"], "$MICHI");
+    assert_eq!(q["results"][0]["result"], 2.);
+    assert_eq!(q["results"][1]["result"], 1.);
+    assert_eq!(q["results"][2]["result"], 2.);
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn currency_suffixes_share_the_ticker_conversion_path() {
     let home = Home::new("suffixes");
     home.track_requests();
