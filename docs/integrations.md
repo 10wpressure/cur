@@ -29,7 +29,7 @@ as `cur '100$ rub'`. Use one target or omit it if you set `default_target`.
 For multiple targets, spell out the source as in `cur 100 usd eur rub`.
 
 For gift cards, type `cur (100 + 50) * 2 pln usdt` in the Command Bar.
-Use `cur 20+4,5 usdt pln` for the reverse direction.
+Use `cur 20+4,5 usdt to pln` for the reverse direction. You can omit `to`.
 
 The macOS archive includes a prebuilt registration helper. Building the
 [helper](../integrations/vorssaint/install.swift) from source requires Swift

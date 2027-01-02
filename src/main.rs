@@ -21,7 +21,7 @@ const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur upd
 const HELP: &str = "Convert fiat currencies, metals and cryptocurrencies.
 
 Usage
-  cur <amount> <from> <to> [to ...]  Convert using USD cross rates
+  cur <amount> <from> [to] <target> [target ...]  Convert using USD cross rates
   cur <amount> <from>        Use default_target from config.toml
   cur search <symbol-or-id>  Find currencies and their provider IDs
   cur duplicates             List symbols shared by multiple assets
@@ -38,7 +38,7 @@ Examples
   cur 0.5 btc eur
   cur '100 usd eth'
   cur '(100 + 50) * 2 pln usdt'
-  cur '20+4,5 usdt pln'
+  cur '20+4,5 usdt to pln'
   cur '100$ rub'             $ means USD, € means EUR, ₽ means RUB
   cur 100 usd eur rub pln    PLN defaults to Polish zlotys
   cur '0.2 gram usd rub btc'

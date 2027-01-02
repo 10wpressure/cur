@@ -344,6 +344,45 @@ fn arithmetic_before_conversion_and_invalid_input_without_network() {
 }
 
 #[test]
+fn optional_to_is_a_separator_only_in_conversions() {
+    let home = Home::new("separator");
+    home.track_requests();
+    home.config("default_target='PLN'");
+    for query in [
+        "1 to eur",
+        "1 usd to",
+        "1 usd to to eur",
+        "1 usd eur TO rub",
+        "1$ to",
+    ] {
+        assert!(home.run(query, false).contains("to"), "{query}");
+    }
+    assert!(home.run("1$ to eur rub", false).contains("one target"));
+    assert!(!home.0.join("requests").exists());
+    home.seed("currencies.json", FX);
+    home.seed(
+        "coins.json",
+        r#"[{"symbol":"USDT","id":"usdt-tether"},{"symbol":"TO","id":"to-token"}]"#,
+    );
+    home.seed("rates/fiat-PLN.json", "0.25");
+    home.seed("rates/coin-usdt-tether.json", "1");
+    assert_eq!(
+        home.run("100 + 50 pln TO usdt", true),
+        home.run("150 pln usdt", true)
+    );
+    assert_eq!(home.run("1$ to pln", true), home.run("1$ pln", true));
+    let batch: serde_json::Value = serde_json::from_str(&home.args(
+        &["--json", "25", "usdt", "to", "pln", "usd", "--offline"],
+        true,
+    ))
+    .unwrap();
+    assert_eq!(batch["results"][0]["result"], 100.);
+    assert_eq!(batch["results"][1]["result"], 25.);
+    assert!(home.run("search to", true).contains("to-token"));
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

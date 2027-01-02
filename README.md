@@ -65,7 +65,9 @@ work offline. `update` requires network access and rejects `--offline`.
 
 For two sets of 100 and 50 PLN gift cards, run `cur '(100 + 50) * 2 pln usdt'`.
 To check the cost of two USDT payments in zlotys, run `cur '20+4.5 usdt pln'`.
-Use one source currency per expression. The calculator supports `+`, `-`,
+You can also write `cur '20+4.5 usdt to pln'` or `cur 100 pln to usdt eur`.
+The optional word `to` is case-insensitive and reserved in conversions.
+Use an alias for a ticker named TO. Use one source currency per expression. The calculator supports `+`, `-`,
 `*`, `/` and parentheses. Multiplication and division come first. The final
 amount must be finite and non-negative. Quote expressions in your shell.
 

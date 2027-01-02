@@ -63,11 +63,6 @@ pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, Stri
         .into_iter()
         .find_map(|(sign, code)| raw.strip_suffix(sign).map(|amount| (amount, code)));
     let (raw, from, rest) = if let Some((amount, code)) = suffix {
-        if args.len() > 1 {
-            return Err(
-                "Use one target after a currency sign or spell out the source ticker".into(),
-            );
-        }
         (amount, code, args)
     } else {
         let Some((&from, rest)) = args.split_first() else {
@@ -75,6 +70,21 @@ pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, Stri
         };
         (raw.as_str(), from, rest)
     };
+    let rest = match rest {
+        [word, targets @ ..] if word.eq_ignore_ascii_case("to") => {
+            if targets.is_empty() {
+                return Err("Expected a target after 'to'".into());
+            }
+            targets
+        }
+        _ => rest,
+    };
+    if from.eq_ignore_ascii_case("to") || rest.iter().any(|s| s.eq_ignore_ascii_case("to")) {
+        return Err("Use 'to' once, between the source and target currencies".into());
+    }
+    if suffix.is_some() && rest.len() > 1 {
+        return Err("Use one target after a currency sign or spell out the source ticker".into());
+    }
     let implicit = rest.is_empty();
     let targets = if implicit {
         let to = default_target.ok_or(USAGE)?;
