@@ -119,7 +119,15 @@ impl Catalog {
                 error,
             })
         });
-        Listing { matches, alias }
+        let credit = matches
+            .iter()
+            .any(|row| row.ids.iter().any(|id| !id.starts_with("fiat:")))
+            .then_some(crate::providers::coinpaprika::CREDIT);
+        Listing {
+            matches,
+            alias,
+            credit,
+        }
     }
 }
 
@@ -142,6 +150,8 @@ struct Alias<'a> {
 pub struct Listing<'a> {
     matches: Vec<Match<'a>>,
     alias: Option<Alias<'a>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    credit: Option<&'static str>,
 }
 
 impl Listing<'_> {
@@ -164,6 +174,9 @@ impl Listing<'_> {
                 line.push_str(&format!("  [override: {id}]"));
             }
             lines.push(line);
+        }
+        if let Some(credit) = self.credit {
+            lines.push(credit.to_owned());
         }
         if lines.is_empty() {
             "No matches".into()
@@ -211,7 +224,7 @@ mod tests {
         );
         assert_eq!(catalog.resolve("BTC"), Ok(Asset::Coin("btc-bitcoin")));
         assert_eq!(catalog.resolve("XAU"), Ok(Asset::Fiat("XAU")));
-        assert_eq!(catalog.list(None).text().lines().count(), 2);
+        assert_eq!(catalog.list(None).matches.len(), 2);
 
         fs::write(&file, include_str!("../../config.example.toml")).unwrap();
         let catalog = read();

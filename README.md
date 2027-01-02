@@ -9,6 +9,10 @@ Convert currencies, cryptocurrencies and metals from the terminal on macOS
 and Linux. No API key required. Rates are approximate and cached locally.
 The amount you enter stays on your machine.
 
+Crypto catalog and prices · [Powered by CoinPaprika](https://coinpaprika.com).
+Keyless access is for [personal, non-commercial use](https://coinpaprika.com/api).
+See [data use and privacy](https://github.com/10wpressure/cur/blob/master/docs/configuration.md#data-use-and-privacy) before integrating cur into another product.
+
 ```sh
 cur 100 usd eur
 cur 0.5 btc eur

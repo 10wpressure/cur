@@ -1,3 +1,4 @@
+use crate::providers::coinpaprika::CREDIT;
 use crate::{
     catalog::Catalog,
     config::{Cache, Config},
@@ -140,7 +141,7 @@ pub fn run(file: &Path, dir: &Path, now: u64, as_json: bool) -> Result<(String, 
             .all(|c| !matches!(c.status, "invalid" | "unreadable"));
     let output = if as_json {
         json!({
-            "command":"doctor","version":version,"binary":binary,"config_path":file,"config_source":source,
+            "command":"doctor","sources":[CREDIT],"version":version,"binary":binary,"config_path":file,"config_source":source,
             "cache_dir":dir,"providers":config.as_ref().map(|c|&c.providers),"cache":cache,
             "timeout_seconds":config.as_ref().map(|c|c.network.timeout),
             "catalogs":{"fiat":fiat,"crypto":crypto},"quotes":quotes,"ok":ok,"warnings":warnings,
@@ -159,7 +160,7 @@ pub fn run(file: &Path, dir: &Path, now: u64, as_json: bool) -> Result<(String, 
             None => warnings.join("\n"),
         };
         format!(
-            "cur {version} · {}\nConfig ({source}) {}\n{settings}\nCache {}\nFiat catalog {}\nCrypto catalog {}\nQuotes {} fresh, {} stale, {} unknown, {} errors",
+            "cur {version} · {}\nConfig ({source}) {}\n{settings}\nCache {}\nFiat catalog {}\nCrypto catalog {}\nQuotes {} fresh, {} stale, {} unknown, {} errors\nCrypto catalog · {CREDIT}",
             binary.display(),
             file.display(),
             dir.display(),

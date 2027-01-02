@@ -238,13 +238,17 @@ fn conversion(
             Some(Provider::CoinPaprika) if quote.effective_date.is_some() => {
                 "Powered by CoinPaprika https://coinpaprika.com (00:00 UTC)"
             }
+            Some(Provider::CoinPaprika) => crate::providers::coinpaprika::CREDIT,
             Some(Provider::Cbr) => "via https://www.cbr.ru/",
             Some(Provider::Ecb) => "derived from ECB",
             _ => continue,
         };
         if !sources.contains(&source) {
-            line.push_str(" · ");
-            line.push_str(source);
+            // Keep the launcher result compact. Help and doctor carry the catalog credit.
+            if quote.provider != Some(Provider::CoinPaprika) || quote.effective_date.is_some() {
+                line.push_str(" · ");
+                line.push_str(source);
+            }
             sources.push(source);
         }
     }

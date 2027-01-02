@@ -6,6 +6,10 @@ via Homebrew, mise or Cargo, run `command -v cur` and use the absolute path
 it prints for manual setup. Launchers may have a different `PATH` from
 your terminal.
 
+Crypto catalog and prices · [Powered by CoinPaprika](https://coinpaprika.com).
+See [data use and privacy](configuration.md#data-use-and-privacy). The same
+provider settings and local cache apply in the terminal and the launcher.
+
 ## Vorssaint
 
 I use `cur` in the [Vorssaint](https://github.com/vorssaint/vorssaint-utils) Command Bar.

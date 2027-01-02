@@ -1,5 +1,6 @@
 use serde_json::Value;
 
+pub const CREDIT: &str = "Powered by CoinPaprika https://coinpaprika.com";
 pub const CATALOG: &str = "https://api.coinpaprika.com/v1/tickers?quotes=USD";
 
 pub fn url(id: &str) -> String {

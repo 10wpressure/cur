@@ -130,6 +130,28 @@ names of the same asset. Unmapped assets skip
 CoinGecko. With no coin catalog at all, supported built-in symbol/ID pairs
 explicitly pinned in `[overrides]` can still be used when CoinGecko is enabled.
 
+## Data use and privacy
+
+[Powered by CoinPaprika](https://coinpaprika.com). The licenses for cur's
+source code cover the software. Providers set separate terms for their data.
+
+Each installation contacts providers directly. The crypto catalog uses
+CoinPaprika even when you select CoinGecko for prices. Providers can see
+your IP address, requested asset IDs and dates. Amounts and expressions stay
+local. The cache can reveal which assets and dates you looked up. Use
+`cur doctor` to locate it and `--offline` to prevent network calls.
+
+CoinPaprika's [keyless plan](https://coinpaprika.com/api) covers personal,
+non-commercial use. Its [API terms](https://coinpaprika.com/terms-api)
+address credit, refresh intervals, storage, redistribution and products
+offered to others. Keep the credit and link visible in integrations.
+Check the plan and terms before commercial use or sharing data.
+
+The default quote TTL is five minutes. The catalog stores symbols and IDs
+for a day, without the bulk prices. Offline and fallback results can be
+older than the provider's refresh interval. Check ages and warnings.
+All conversions are estimates. An exchange may execute at a different price.
+
 ## Historical rates
 
 On master after 0.2.0, add `--date YYYY-MM-DD` to a conversion. Use a

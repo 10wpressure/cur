@@ -892,6 +892,31 @@ fn gecko_conflicts_are_checked_after_overrides_and_before_cache_reads() {
 }
 
 #[test]
+fn coinpaprika_credit_and_compact_launcher_output() {
+    let home = Home::new("credit");
+    home.track_requests();
+    home.seed("coins.json", COINS);
+    home.seed("currencies.json", FIAT);
+    home.seed("rates/coin-btc-bitcoin.json", "10");
+    let credit = "Powered by CoinPaprika https://coinpaprika.com";
+    for command in [
+        "--help",
+        "doctor",
+        "--json doctor",
+        "search btc",
+        "--json search btc",
+    ] {
+        assert!(home.run(command, true).contains(credit), "{command}");
+    }
+    assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 10 USD");
+    let json: serde_json::Value =
+        serde_json::from_str(&home.run("--json 1 btc usd", true)).unwrap();
+    assert_eq!(json["sources"], serde_json::json!([credit]));
+    assert!(!home.run("search EUR", true).contains(credit));
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn json_is_structured_and_preserves_exit_status() {
     let home = Home::new("json");
     let query =

@@ -51,7 +51,10 @@ Examples
   cur --json 100 usd btc
 
 Symbols are case-insensitive. Use a decimal point or comma.
-Edit ~/.config/cur/config.toml or $XDG_CONFIG_HOME/cur/config.toml.";
+Edit ~/.config/cur/config.toml or $XDG_CONFIG_HOME/cur/config.toml.
+
+Crypto catalog and prices: Powered by CoinPaprika https://coinpaprika.com
+Keyless personal use only. Cached estimates are not executable prices.";
 
 #[derive(Serialize)]
 struct Response<'a, T> {
