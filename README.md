@@ -49,23 +49,23 @@ pass the query as one argument, e.g. `cur '0.5 btc eur'`.
 cur search sol    # Find symbols and provider IDs
 cur duplicates    # List symbols shared by multiple assets
 cur update        # Refresh both catalogs
-cur doctor        # Inspect settings and cache locally (master after 0.2.0)
+cur doctor        # Inspect settings and cache locally (0.3.0)
 cur --help        # Show usage and examples
 cur --version     # Print the installed version
 ```
 
-On master after 0.2.0, try `cur 100 usd eur rub pln` or
+In 0.3.0, try `cur 100 usd eur rub pln` or
 `cur '0.2 gram usd rub btc'`. PLN defaults to Polish zlotys.
 Results appear on one line in input order.
 With multiple targets, `--json` returns an ordered `results` array. Each item
 has the usual conversion fields or `to` and `error`. A failed target keeps
 the other results and sets the exit status to 1. Repeated targets share quotes.
 
-Use `cur --offline 0.2 gram rub` on master to read only cached data, even
+Use `cur --offline 0.2 gram rub` in 0.3.0 to read only cached data, even
 with zero TTLs. Stale prices show their age. `search` and `duplicates` also
 work offline. `update` requires network access and rejects `--offline`.
 
-### Calculate an amount (master after 0.2.0)
+### Calculate an amount (0.3.0)
 
 For two sets of 100 and 50 PLN gift cards, run `cur '(100 + 50) * 2 pln usdt'`.
 To check the cost of two USDT payments in zlotys, run `cur '20+4.5 usdt pln'`.
@@ -75,7 +75,7 @@ Use an alias for a ticker named TO. Use one source currency per expression. The 
 `*`, `/` and parentheses. Multiplication and division come first. The final
 amount must be finite and non-negative. Quote expressions in your shell.
 
-### Historical rates (master after 0.2.0)
+### Historical rates (0.3.0)
 
 ```sh
 cur '100+50 pln to usdt --date 2026-06-15'
@@ -122,6 +122,10 @@ string and a nonzero exit status. Cache write diagnostics go to stderr.
 
 ## Configuration
 
+Check `cur --help` for `default_target` before adding it to your config.
+The published 0.2.0 binary rejects that key. To switch back, remove the
+key or restore your previous config. See [switching versions](https://github.com/10wpressure/cur/blob/master/docs/installation.md#switching-versions).
+
 Without a config file, `cur` uses the mappings bundled with your version.
 These select the Romanian leu for RON and GRAM for TON. Run `cur search ron`
 to see the choices. To select Ronin, edit `~/.config/cur/config.toml`.
@@ -138,14 +142,14 @@ the TON alias and set `TON = "ton-tokamak-network"` under `[overrides]`.
 
 **Check `cur --version` before editing providers.** For 0.1.2, start with
 [its config example](https://github.com/10wpressure/cur/blob/v0.1.2/config.example.toml).
-This setting works on both 0.1.2 and master and keeps direct bank requests off.
+This setting works on 0.1.2 and later and keeps direct bank requests off.
 
 ```toml
 [providers]
 fiat = ["frankfurter"]
 ```
 
-On master (0.2.0), omitting `providers.fiat` or the entire file enables
+In 0.2.0 and later, omitting `providers.fiat` or the entire file enables
 Frankfurter followed by the [Bank of Russia](https://www.cbr.ru/development/SXML/)
 and the [ECB](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html).
 An explicit list survives upgrades. Version 0.1.2 rejects `cbr` and `ecb`.

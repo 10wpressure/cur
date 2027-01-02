@@ -10,7 +10,7 @@ The [installer](installation.md#release-archives) copies it only if missing.
 An existing file defines the entire set of aliases and overrides, even if
 empty. Start from the example to keep its mappings when changing other settings.
 
-## Local diagnostics (master, after 0.2.0)
+## Local diagnostics (0.3.0)
 
 Run `cur doctor` or `cur --json doctor` to check which executable, configuration
 and cache this invocation uses. The report shows provider order, timeouts,
@@ -23,7 +23,11 @@ broken quote file. With invalid settings, freshness is unknown. Check the
 reported path and compare the file with [config.example.toml](../config.example.toml).
 Review local paths before sharing a report.
 
-## Default destination (master, after 0.2.0)
+## Default destination (0.3.0)
+
+Check `cur --help` for `default_target` on each installation first.
+The 0.2.0 release rejects this key even for a query with an explicit target.
+See [switching versions](installation.md#switching-versions) for rollback.
 
 Add `default_target = "RUB"` at the top of the file before the first
 table. Then `cur 0.2 gram` means `cur 0.2 gram rub`. An explicit destination
@@ -37,7 +41,7 @@ In `cur '10$ $MICHI'` the suffix means USD and the prefix belongs to the token.
 
 ## Resolve a shared symbol
 
-On master after 0.2.0, `PLN` defaults to Polish zlotys (`fiat:PLN`) even with
+In 0.3.0, `PLN` defaults to Polish zlotys (`fiat:PLN`) even with
 an older config. An explicit override takes precedence. If the selected ID
 is missing, cur stops that conversion. Use `cur search pln` to check IDs.
 
@@ -82,7 +86,7 @@ supplies the coins available through its public API.
 with that binary. Keep the explicit list when upgrading to avoid direct
 requests to banks.
 
-**Master (0.2.0)** uses the following provider order when the corresponding
+**Version 0.2.0 and later** use the following provider order when the corresponding
 setting is missing, including after an upgrade. The example also shows how
 to map an asset to a CoinGecko ID.
 
@@ -158,7 +162,7 @@ All conversions are estimates. An exchange may execute at a different price.
 
 ## Historical rates
 
-On master after 0.2.0, add `--date YYYY-MM-DD` to a conversion. Use a
+In 0.3.0, add `--date YYYY-MM-DD` to a conversion. Use a
 completed UTC day. Symbols follow the current catalogs, aliases and exact
 overrides. Check the ID with `cur search` if a coin changed names. A delisted
 asset may be unavailable. The amount is calculated locally.

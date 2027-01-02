@@ -5,6 +5,29 @@ to set up macOS launchers. All methods require `curl` on your `PATH`.
 Run `cur --version` to check the installation and `cur 100 usd btc` to
 fetch your first rates. The first conversion needs internet access.
 
+## Switching versions
+
+Run these checks on the actual executables used by your shell and launcher.
+Use their absolute paths in place of `cur` if they differ.
+
+```sh
+command -v cur
+cur --version
+cur --help | grep -F default_target
+```
+
+A `-dev` version identifies a development build. Some early builds from
+source still report 0.2.0, so use the help check before enabling the new
+key. If it prints nothing, leave `default_target` out of the shared file.
+
+Before editing, save a copy of `~/.config/cur/config.toml` (or the file under
+an absolute `$XDG_CONFIG_HOME`). The installer keeps an existing config.
+To go back to [v0.2.0](https://github.com/10wpressure/cur/releases/tag/v0.2.0),
+remove just the top-level `default_target` line or restore the saved file.
+Keep your providers, aliases and overrides. To keep PLN tied to zlotys in
+both versions, set `PLN = "fiat:PLN"` under `[overrides]`. Check
+`cur search ton` and use an explicit target such as `cur 1 usd eur`.
+
 ## Package managers
 
 Homebrew and mise use the binaries listed under [Release archives](#release-archives).

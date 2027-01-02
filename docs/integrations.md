@@ -27,7 +27,7 @@ just install-vorssaint
 Type `cur 0.5 btc eur` in the Command Bar and press Return to copy the result.
 The Command Bar must be enabled. The installer leaves global hotkeys alone.
 
-On master after 0.2.0, type `cur 100$ rub`, `cur 25€ usd` or `cur 500₽ eur`.
+In 0.3.0, type `cur 100$ rub`, `cur 25€ usd` or `cur 500₽ eur`.
 The suffixes mean USD, EUR and RUB respectively. In a shell, quote the query
 as `cur '100$ rub'`. Use one target or omit it if you set `default_target`.
 For multiple targets, spell out the source as in `cur 100 usd eur rub`.

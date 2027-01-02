@@ -1,6 +1,9 @@
 # Releasing cur
 
-Update the version of `cur-cli` in `Cargo.toml` and `Cargo.lock` on `master`.
+Use the next development version (for example `0.3.0-dev`) in `Cargo.toml`
+and `Cargo.lock` with the first post-release change. Use the exact release
+version for the candidate and signed tag. Keep version reporting independent
+of Git so a packaged crate works without a checkout.
 Run `cargo clippy --locked --all-targets -- -D warnings`,
 `cargo test --locked`, `tests/install-flags.sh` and
 `cargo package --list --locked` from a clean checkout. Check the file list
@@ -10,15 +13,24 @@ Check that README and docs/installation.md use the same mise command.
 In a temporary HOME, test the documented provider settings with both the
 current published binary and the candidate. Seed both catalogs and run
 `cur search ton` with curl off PATH. Verify the version and the resolved ID.
+For the 0.2.0 to 0.3.0 transition, run both binaries by absolute path with
+the same temporary HOME. Use a config with Frankfurter only, the TON alias
+and a GRAM override. Both must resolve TON to the selected GRAM ID. Save
+this file. Only the new binary should list `default_target` in `--help`.
+Prepend `default_target = "USD"` to the file. Verify `cur 0 ton` equals
+`cur 0 ton usd` on the candidate and the old binary rejects the key.
+Restore the original file and confirm the old binary works again. Compare
+the restored config byte for byte and verify there were no network calls.
+
 Link older binaries to their tagged examples. Wait for publication before
 recommending a new version pin.
 
-Create a signed tag matching the version and push it. For example, for 0.2.0 run
+Create a signed tag matching the version and push it. For example, for 0.3.0 run
 
 ```sh
-git tag -s v0.2.0 -m "cur v0.2.0"
-git verify-tag v0.2.0
-git push origin refs/tags/v0.2.0
+git tag -s v0.3.0 -m "cur v0.3.0"
+git verify-tag v0.3.0
+git push origin refs/tags/v0.3.0
 ```
 
 The [release workflow](.github/workflows/release.yml) runs Clippy, Rust tests
