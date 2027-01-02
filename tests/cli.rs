@@ -188,6 +188,45 @@ fn offline_never_refreshes_catalogs_or_prices() {
 }
 
 #[test]
+fn currency_suffixes_share_the_ticker_conversion_path() {
+    let home = Home::new("suffixes");
+    home.track_requests();
+    home.config("default_target='EUR'");
+    for bad in [
+        "$ rub",
+        "1€$ rub",
+        "1$$ rub",
+        "1$ eur rub",
+        "1 $ rub",
+        "1$ €",
+        "1¥ rub",
+        "1£ rub",
+        "$1 rub",
+        "1$ usd ₽",
+    ] {
+        home.run(bad, false);
+    }
+    assert!(!home.0.join("requests").exists());
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.seed("rates/fiat-EUR.json", "1.25");
+    home.seed("rates/fiat-RUB.json", "0.0125");
+    for (short, full) in [
+        ("100$ rub", "100 usd rub"),
+        ("25,5€ usd", "25,5 eur usd"),
+        ("500.5₽ eur", "500.5 rub eur"),
+        ("10$", "10 usd eur"),
+    ] {
+        assert_eq!(home.run(short, true), home.run(full, true));
+    }
+    let q: serde_json::Value =
+        serde_json::from_str(&home.args(&["--json", "1,5€", "usd"], true)).unwrap();
+    assert_eq!(q["from"], "EUR");
+    assert_eq!(q["result"], 1.875);
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

@@ -45,8 +45,24 @@ pub struct Query<'a> {
 }
 
 pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Query<'a>, String> {
-    let &[raw, from, ref rest @ ..] = words else {
+    let Some((&raw, args)) = words.split_first() else {
         return Err(USAGE.into());
+    };
+    let suffix = [('$', "USD"), ('€', "EUR"), ('₽', "RUB")]
+        .into_iter()
+        .find_map(|(sign, code)| raw.strip_suffix(sign).map(|amount| (amount, code)));
+    let (raw, from, rest) = if let Some((amount, code)) = suffix {
+        if args.len() > 1 {
+            return Err(
+                "Use one target after a currency sign or spell out the source ticker".into(),
+            );
+        }
+        (amount, code, args)
+    } else {
+        let Some((&from, rest)) = args.split_first() else {
+            return Err(USAGE.into());
+        };
+        (raw, from, rest)
     };
     let implicit = rest.is_empty();
     let targets = if implicit {
@@ -70,7 +86,11 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
         .ok_or("Invalid amount. Enter a finite, non-negative number")?;
     if !std::iter::once(from)
         .chain(targets.iter().map(String::as_str))
-        .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
+        .all(|s| {
+            s.len() <= 64
+                && !s.chars().any(char::is_control)
+                && !s.contains(['$', '€', '₽', '¥', '£'])
+        })
     {
         return Err(USAGE.into());
     }

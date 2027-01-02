@@ -27,7 +27,7 @@ Usage
   cur update                 Refresh both catalogs
 
 Options
-  --offline                  Read local data only (except update, which is rejected)
+  --offline                  Use cached data only. Incompatible with update
   --json                     Write one JSON object to stdout
   -h, --help                 Show this help
   -V, --version              Show the installed version
@@ -35,6 +35,7 @@ Options
 Examples
   cur 0.5 btc eur
   cur '100 usd eth'
+  cur '100$ rub'             $ means USD, € means EUR, ₽ means RUB
   cur 100 usd eur rub pln
   cur '0.2 gram usd rub btc'
   cur search sol
