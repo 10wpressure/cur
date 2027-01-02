@@ -5,7 +5,7 @@ use crate::{
     rates::{Asset, Quote, positive, quotes},
 };
 use serde::Serialize;
-use std::{path::Path, time::Instant};
+use std::{collections::BTreeSet, path::Path, time::Instant};
 
 fn number(n: f64, fiat: bool) -> String {
     if n != 0. && !(1e-10..1e15).contains(&n) {
@@ -40,25 +40,27 @@ pub struct Query<'a> {
     raw: &'a str,
     amount: f64,
     from: String,
-    to: String,
+    targets: Vec<String>,
     implicit: bool,
 }
 
 pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Query<'a>, String> {
-    let (raw, from, to, implicit) = match *words {
-        [raw, from, to] => (raw, from, to, false),
-        [raw, from] => {
-            let to = default_target.ok_or(USAGE)?;
-            if to.is_empty()
-                || to.len() > 64
-                || to.contains(char::is_whitespace)
-                || to.contains(char::is_control)
-            {
-                return Err("config.toml: default_target must be one symbol".into());
-            }
-            (raw, from, to, true)
+    let &[raw, from, ref rest @ ..] = words else {
+        return Err(USAGE.into());
+    };
+    let implicit = rest.is_empty();
+    let targets = if implicit {
+        let to = default_target.ok_or(USAGE)?;
+        if to.is_empty()
+            || to.len() > 64
+            || to.contains(char::is_whitespace)
+            || to.contains(char::is_control)
+        {
+            return Err("config.toml: default_target must be one symbol".into());
         }
-        _ => return Err(USAGE.into()),
+        vec![to.to_ascii_uppercase()]
+    } else {
+        rest.iter().map(|s| s.to_ascii_uppercase()).collect()
     };
     let amount = raw
         .replace(',', ".")
@@ -66,8 +68,8 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
         .ok()
         .filter(|n| n.is_finite() && *n >= 0.)
         .ok_or("Invalid amount. Enter a finite, non-negative number")?;
-    if ![from, to]
-        .iter()
+    if !std::iter::once(from)
+        .chain(targets.iter().map(String::as_str))
         .all(|s| s.len() <= 64 && !s.chars().any(char::is_control))
     {
         return Err(USAGE.into());
@@ -76,9 +78,25 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
         raw,
         amount,
         from: from.to_ascii_uppercase(),
-        to: to.to_ascii_uppercase(),
+        targets,
         implicit,
     })
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Item {
+    Success(Conversion),
+    Failure { to: String, error: String },
+}
+
+impl Item {
+    pub fn text(self) -> String {
+        match self {
+            Self::Success(c) => c.text,
+            Self::Failure { to, error } => format!("{to}: {error}"),
+        }
+    }
 }
 
 pub fn convert(
@@ -86,23 +104,65 @@ pub fn convert(
         raw,
         amount,
         from,
-        to,
+        targets,
         implicit,
     }: Query<'_>,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
     start: Instant,
-) -> Result<Conversion, String> {
+) -> Result<Vec<Item>, String> {
     let src = catalog.resolve(&from)?;
-    let dst = catalog.resolve(&to).map_err(|err| {
-        if implicit {
-            format!("config.toml: default_target: {err}")
-        } else {
-            err
+    let destinations: Vec<_> = targets
+        .iter()
+        .map(|to| {
+            catalog.resolve(to).map_err(|err| {
+                if implicit {
+                    format!("config.toml: default_target: {err}")
+                } else {
+                    err
+                }
+            })
+        })
+        .collect();
+    let needs_price = |dst| src != dst && amount != 0.;
+    let mut assets = BTreeSet::new();
+    for &dst in destinations.iter().flatten() {
+        if needs_price(dst) {
+            assets.extend([src, dst]);
         }
-    })?;
-    if src == dst || amount == 0. {
+    }
+    let prices = quotes(&assets, dir, now, catalog, start);
+    let single = targets.len() == 1;
+    let mut results = Vec::with_capacity(targets.len());
+    for (to, dst) in targets.into_iter().zip(destinations) {
+        let pair = dst.and_then(|dst| {
+            let rates = if needs_price(dst) {
+                Some((prices[&src].clone()?, prices[&dst].clone()?))
+            } else {
+                None
+            };
+            conversion(raw, amount, from.clone(), to.clone(), dst, rates, now)
+        });
+        results.push(match pair {
+            Ok(c) => Item::Success(c),
+            Err(error) if single => return Err(error),
+            Err(error) => Item::Failure { to, error },
+        });
+    }
+    Ok(results)
+}
+
+fn conversion(
+    raw: &str,
+    amount: f64,
+    from: String,
+    to: String,
+    dst: Asset,
+    rates: Option<(Quote, Quote)>,
+    now: u64,
+) -> Result<Conversion, String> {
+    let Some((a, b)) = rates else {
         return Ok(Conversion {
             text: format!("{raw} {from} = {amount} {to}"),
             amount,
@@ -113,8 +173,7 @@ pub fn convert(
             to_quote: None,
             sources: Vec::new(),
         });
-    }
-    let (a, b) = quotes(src, dst, dir, now, catalog, start)?;
+    };
     let result = positive(amount * (a.usd_price / b.usd_price)).ok_or("Amount out of range")?;
     let rounded = number(result, matches!(dst, Asset::Fiat(_)));
 
@@ -220,7 +279,7 @@ mod tests {
                 Instant::now(),
             )
         };
-        let run = |s| check(s).unwrap().text;
+        let run = |s| check(s).unwrap().pop().unwrap().text();
         assert_eq!(run("0.5 btc eur"), "0.5 BTC ≈ 31250 EUR");
         assert_eq!(run("500 usdt RUB"), "500 USDT ≈ 39600 RUB");
         assert_eq!(run("100 usd btc"), "100 USD ≈ 0.002 BTC");
@@ -228,13 +287,7 @@ mod tests {
         assert_eq!(run("100 usd rub"), "100 USD ≈ 8000 RUB");
         assert_eq!(run("0,01 USD BTC"), "0,01 USD ≈ 0.0000002 BTC");
         assert_eq!(run("0 btc usd"), "0 BTC = 0 USD");
-        for bad in [
-            "NaN btc eur",
-            "1 btc",
-            "1 ??? usd",
-            "1 xxxx usd",
-            "1 usd rub extra",
-        ] {
+        for bad in ["NaN btc eur", "1 btc", "1 ??? usd", "1 xxxx usd"] {
             assert!(check(bad).is_err());
         }
         fs::remove_dir_all(dir).unwrap();

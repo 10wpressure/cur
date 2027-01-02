@@ -7,7 +7,7 @@ mod rates;
 
 use catalog::Catalog;
 use config::Config;
-use convert::convert;
+use convert::{Item, convert};
 use serde::Serialize;
 use serde_json::json;
 use std::{
@@ -20,7 +20,7 @@ const USAGE: &str = "cur 0.5 btc eur | cur search sol | cur duplicates | cur upd
 const HELP: &str = "Convert fiat currencies, metals and cryptocurrencies.
 
 Usage
-  cur <amount> <from> <to>   Convert an amount using USD cross rates
+  cur <amount> <from> <to> [to ...]  Convert using USD cross rates
   cur <amount> <from>        Use default_target from config.toml
   cur search <symbol-or-id>  Find currencies and their provider IDs
   cur duplicates             List symbols shared by multiple assets
@@ -34,6 +34,8 @@ Options
 Examples
   cur 0.5 btc eur
   cur '100 usd eth'
+  cur 100 usd eur rub pln
+  cur '0.2 gram usd rub btc'
   cur search sol
   cur --json 100 usd btc
 
@@ -62,10 +64,11 @@ impl<T: Serialize> Response<'_, T> {
     }
 }
 
-fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, String> {
+fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<(String, bool), String> {
+    let mut success = true;
     let dir = config::cache_dir(home);
     let config = Config::read(&config::config_file(home))?;
-    match words {
+    let output = match words {
         ["update"] => {
             let catalog = Catalog::open(&dir, now, true, config)?;
             let symbols = catalog.entries.len();
@@ -90,14 +93,38 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, Stri
             let query = convert::parse(words, config.default_target.as_deref())?;
             let start = Instant::now();
             let catalog = Catalog::open(&dir, now, false, config)?;
-            Response {
-                command: "convert",
-                warnings: &catalog.warnings,
-                data: convert(query, &dir, now, &catalog, start)?,
+            let mut results = convert(query, &dir, now, &catalog, start)?;
+            let warnings = &catalog.warnings;
+            if results.len() == 1 {
+                Response {
+                    command: "convert",
+                    warnings,
+                    data: results.pop().unwrap(),
+                }
+                .render(json, Item::text)
+            } else {
+                #[derive(Serialize)]
+                struct Batch {
+                    results: Vec<Item>,
+                }
+                success = results.iter().all(|item| matches!(item, Item::Success(_)));
+                Response {
+                    command: "convert",
+                    warnings,
+                    data: Batch { results },
+                }
+                .render(json, |batch| {
+                    batch
+                        .results
+                        .into_iter()
+                        .map(Item::text)
+                        .collect::<Vec<_>>()
+                        .join(" | ")
+                })
             }
-            .render(json, |conversion| conversion.text)
         }
-    }
+    }?;
+    Ok((output, success))
 }
 
 fn main() {
@@ -106,18 +133,24 @@ fn main() {
     let json = words.contains(&"--json");
     words.retain(|&word| word != "--json");
     let result = match words.as_slice() {
-        ["-h" | "--help"] => Ok(if json {
-            json!({"help":HELP}).to_string()
-        } else {
-            HELP.to_string()
-        }),
+        ["-h" | "--help"] => Ok((
+            if json {
+                json!({"help":HELP}).to_string()
+            } else {
+                HELP.to_string()
+            },
+            true,
+        )),
         ["-V" | "--version"] => {
             let version = env!("CARGO_PKG_VERSION");
-            Ok(if json {
-                json!({"version":version}).to_string()
-            } else {
-                format!("cur {version}")
-            })
+            Ok((
+                if json {
+                    json!({"version":version}).to_string()
+                } else {
+                    format!("cur {version}")
+                },
+                true,
+            ))
         }
         _ => env::home_dir()
             .ok_or_else(|| "Home directory unavailable".to_owned())
@@ -130,7 +163,12 @@ fn main() {
             }),
     };
     match result {
-        Ok(text) => println!("{text}"),
+        Ok((text, success)) => {
+            println!("{text}");
+            if !success {
+                std::process::exit(1);
+            }
+        }
         Err(msg) => {
             if json {
                 println!("{}", json!({"error":msg}));

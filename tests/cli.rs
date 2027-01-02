@@ -491,6 +491,51 @@ const FX: &str = r#"[{"symbol":"USD","id":"fiat:USD"},{"symbol":"EUR","id":"fiat
     {"symbol":"XAU","id":"fiat:XAU"}]"#;
 
 #[test]
+fn multiple_targets_share_prices_and_keep_partial_results_in_order() {
+    let home = Home::new("many");
+    home.seed("currencies.json", FX);
+    home.seed("coins.json", COINS);
+    home.config("[aliases]\nXBT='BTC'\n[providers]\ncrypto=['coinpaprika']");
+    home.mock_curl(r#"case "$url" in
+        */rates\?base=USD) echo '[{"base":"USD","quote":"EUR","date":"$TODAY","rate":0.8},{"base":"USD","quote":"RUB","date":"$TODAY","rate":80}]' ;;
+        */tickers/btc-bitcoin\?quotes=USD) echo '{"id":"btc-bitcoin","last_updated":"$STAMP","quotes":{"USD":{"price":100}}}' ;;
+        *) exit 28 ;;
+    esac"#);
+    let batch: serde_json::Value =
+        serde_json::from_str(&home.run("--json 1 btc eur rub xbt btc eur xyz eth eth", false))
+            .unwrap();
+    let rows = batch["results"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    for (row, to) in rows.iter().zip(["eur", "rub", "xbt", "btc", "eur"]) {
+        let single: serde_json::Value =
+            serde_json::from_str(&home.run(&format!("--json 1 btc {to}"), true)).unwrap();
+        for key in ["from", "to", "amount", "result"] {
+            assert_eq!(row[key], single[key]);
+        }
+        for key in ["from_quote", "to_quote"] {
+            assert_eq!(row[key]["provider"], single[key]["provider"]);
+            assert_eq!(row[key]["usd_price"], single[key]["usd_price"]);
+        }
+    }
+    assert_eq!(rows[5]["to"], "XYZ");
+    assert!(rows[5]["error"].as_str().unwrap().contains("Unknown"));
+    assert_eq!(rows[6]["to"], "ETH");
+    assert!(rows[6]["error"].is_string());
+    assert_eq!(rows[6], rows[7]);
+    assert_eq!(
+        home.run("1 btc eur xyz", false),
+        "1 BTC ≈ 80 EUR | XYZ: Unknown symbol: XYZ"
+    );
+    assert_eq!(
+        home.args(&["1", "btc", "usd", "eur"], true),
+        "1 BTC ≈ 100 USD | 1 BTC ≈ 80 EUR"
+    );
+    let calls = fs::read_to_string(home.0.join("requests")).unwrap();
+    assert_eq!(calls.lines().count(), 3, "{calls}");
+    assert!(home.run("--help", true).contains("100 usd eur rub pln"));
+}
+
+#[test]
 fn one_snapshot_serves_both_legs_and_new_pairs_offline() {
     let home = Home::new("snapshot");
     home.seed("currencies.json", FX);

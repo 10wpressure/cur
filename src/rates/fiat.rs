@@ -4,7 +4,7 @@ use crate::{
     providers::{Provider, fiat},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -31,7 +31,7 @@ fn select<'a>(
 }
 
 pub(super) fn quotes<'a>(
-    assets: [Asset<'a>; 2],
+    assets: &BTreeSet<Asset<'a>>,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
@@ -39,7 +39,8 @@ pub(super) fn quotes<'a>(
 ) -> BTreeMap<&'a str, Quote> {
     let ttl = catalog.config.cache.fiat_ttl;
     let codes: Vec<_> = assets
-        .into_iter()
+        .iter()
+        .copied()
         .filter_map(|asset| match asset {
             Asset::Fiat(code) if code != "USD" => Some(code),
             _ => None,

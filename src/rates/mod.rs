@@ -7,6 +7,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     io,
     path::Path,
     sync::LazyLock,
@@ -14,7 +15,7 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Asset<'a> {
     Fiat(&'a str),
     Coin(&'a str),
@@ -34,15 +35,14 @@ pub struct Quote {
     pub observed_at: Option<u64>,
 }
 
-pub fn quotes(
-    src: Asset,
-    dst: Asset,
+pub fn quotes<'a>(
+    assets: &BTreeSet<Asset<'a>>,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
     start: Instant,
-) -> Result<(Quote, Quote), String> {
-    let fiat = LazyLock::new(|| fiat::quotes([src, dst], dir, now, catalog, start));
+) -> BTreeMap<Asset<'a>, Result<Quote, String>> {
+    let fiat = LazyLock::new(|| fiat::quotes(assets, dir, now, catalog, start));
     let fetch = |provider, id: &str, timeout| match provider {
         Provider::CoinPaprika => coinpaprika::price(id, &download(&coinpaprika::url(id), timeout)?),
         Provider::CoinGecko => coingecko::price(id, &download(&coingecko::url(id), timeout)?),
@@ -62,14 +62,32 @@ pub fn quotes(
             .ok_or_else(|| format!("No live or cached rate for {code}")),
         Asset::Coin(key) => coin_quote(key, dir, now, catalog, start, fetch),
     };
-    if matches!((src, dst), (Asset::Fiat(_), Asset::Fiat(_))) {
-        return Ok((quote(src)?, quote(dst)?));
+    let mut prices = BTreeMap::new();
+    // Keep two concurrent lookups at most, even for a long list of targets.
+    let mut coins = assets
+        .iter()
+        .copied()
+        .filter(|a| matches!(a, Asset::Coin(_)));
+    let fiat_asset = assets
+        .iter()
+        .copied()
+        .find(|a| matches!(a, Asset::Fiat(c) if *c != "USD"));
+    let mut pending = fiat_asset.into_iter().chain(&mut coins);
+    while let Some(first) = pending.next() {
+        if let Some(second) = pending.next() {
+            thread::scope(|scope| {
+                let task = scope.spawn(|| quote(first));
+                prices.insert(second, quote(second));
+                prices.insert(first, task.join().unwrap());
+            });
+        } else {
+            prices.insert(first, quote(first));
+        }
     }
-    thread::scope(|scope| {
-        let first = scope.spawn(|| quote(src));
-        let second = quote(dst);
-        Ok((first.join().unwrap()?, second?))
-    })
+    for &asset in assets {
+        prices.entry(asset).or_insert_with(|| quote(asset));
+    }
+    prices
 }
 
 fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
