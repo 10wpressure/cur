@@ -301,6 +301,49 @@ fn doctor_is_local_private_and_survives_a_broken_config() {
 }
 
 #[test]
+fn arithmetic_before_conversion_and_invalid_input_without_network() {
+    let home = Home::new("cards");
+    home.track_requests();
+    home.config("default_target='PLN'");
+    for query in [
+        "1/0 usd pln",
+        "(2+3 pln usd",
+        "2-3 usd eur",
+        "1 usd + 2 eur",
+        "1e-999 usd pln eur",
+        "-1e-999 usd eur",
+        "1,2e-999 usd pln",
+        "100+foo pln usd",
+        "2**2 usd pln",
+    ] {
+        let error: serde_json::Value =
+            serde_json::from_str(&home.run(&format!("--json {query}"), false)).unwrap();
+        assert!(error["error"].is_string(), "{query}");
+    }
+    home.seed("currencies.json", FX);
+    home.seed(
+        "coins.json",
+        r#"[{"symbol":"USDT","id":"usdt-tether"},{"symbol":"PLN","id":"pln-token"}]"#,
+    );
+    home.seed("rates/coin-usdt-tether.json", "1");
+    home.seed("rates/fiat-PLN.json", "0.25");
+    assert_eq!(
+        home.run("--offline (100 + 50) * 2 pln usdt", true),
+        "300 PLN ≈ 75 USDT"
+    );
+    assert_eq!(
+        home.args(&["20", "+", "4,5", "usdt"], true),
+        "24.5 USDT ≈ 98 PLN"
+    );
+    assert_eq!(home.run("1+2$ pln", true), "3 USD ≈ 12 PLN");
+    let q: serde_json::Value =
+        serde_json::from_str(&home.run("--json 100+50*2 pln usd usdt", true)).unwrap();
+    assert_eq!(q["results"][0]["amount"], 200.);
+    assert_eq!(q["results"][1]["result"], 50.);
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

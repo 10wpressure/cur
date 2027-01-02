@@ -1,3 +1,5 @@
+mod amount;
+
 use crate::{
     USAGE,
     catalog::Catalog,
@@ -36,18 +38,27 @@ pub struct Conversion {
     pub text: String,
 }
 
-pub struct Query<'a> {
-    raw: &'a str,
+pub struct Query {
+    raw: String,
     amount: f64,
     from: String,
     targets: Vec<String>,
     implicit: bool,
 }
 
-pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Query<'a>, String> {
-    let Some((&raw, args)) = words.split_first() else {
+pub fn parse(words: &[&str], default_target: Option<&str>) -> Result<Query, String> {
+    if words.is_empty() {
         return Err(USAGE.into());
-    };
+    }
+    let end = words
+        .windows(2)
+        .position(|pair| {
+            !pair[0].ends_with(['+', '-', '*', '/', '('])
+                && !pair[1].starts_with(['+', '-', '*', '/', ')'])
+        })
+        .map_or(words.len(), |i| i + 1);
+    let raw = words[..end].join(" ");
+    let args = &words[end..];
     let suffix = [('$', "USD"), ('€', "EUR"), ('₽', "RUB")]
         .into_iter()
         .find_map(|(sign, code)| raw.strip_suffix(sign).map(|amount| (amount, code)));
@@ -62,7 +73,7 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
         let Some((&from, rest)) = args.split_first() else {
             return Err(USAGE.into());
         };
-        (raw, from, rest)
+        (raw.as_str(), from, rest)
     };
     let implicit = rest.is_empty();
     let targets = if implicit {
@@ -78,12 +89,13 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
     } else {
         rest.iter().map(|s| s.to_ascii_uppercase()).collect()
     };
-    let amount = raw
-        .replace(',', ".")
-        .parse::<f64>()
-        .ok()
-        .filter(|n| n.is_finite() && *n >= 0.)
-        .ok_or("Invalid amount. Enter a finite, non-negative number")?;
+    let amount = amount::parse(raw)?;
+    if args
+        .iter()
+        .any(|arg| arg.contains(['+', '*', '/', '(', ')']) || arg.starts_with('-'))
+    {
+        return Err("Put arithmetic before the source currency".into());
+    }
     if !std::iter::once(from)
         .chain(targets.iter().map(String::as_str))
         .all(|s| {
@@ -95,7 +107,11 @@ pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Quer
         return Err(USAGE.into());
     }
     Ok(Query {
-        raw,
+        raw: if raw.replace(',', ".").parse::<f64>().is_ok() {
+            raw.to_owned()
+        } else {
+            number(amount, false)
+        },
         amount,
         from: from.to_ascii_uppercase(),
         targets,
@@ -126,7 +142,7 @@ pub fn convert(
         from,
         targets,
         implicit,
-    }: Query<'_>,
+    }: Query,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
@@ -162,7 +178,7 @@ pub fn convert(
             } else {
                 None
             };
-            conversion(raw, amount, from.clone(), to.clone(), dst, rates, now)
+            conversion(&raw, amount, from.clone(), to.clone(), dst, rates, now)
         });
         results.push(match pair {
             Ok(c) => Item::Success(c),

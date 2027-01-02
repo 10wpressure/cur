@@ -61,6 +61,14 @@ Use `cur --offline 0.2 gram rub` on master to read only cached data, even
 with zero TTLs. Stale prices show their age. `search` and `duplicates` also
 work offline. `update` requires network access and rejects `--offline`.
 
+### Calculate an amount (master after 0.2.0)
+
+For two sets of 100 and 50 PLN gift cards, run `cur '(100 + 50) * 2 pln usdt'`.
+To check the cost of two USDT payments in zlotys, run `cur '20+4.5 usdt pln'`.
+Use one source currency per expression. The calculator supports `+`, `-`,
+`*`, `/` and parentheses. Multiplication and division come first. The final
+amount must be finite and non-negative. Quote expressions in your shell.
+
 ### JSON output
 
 Add `--json` before or after a query for one object on stdout.
