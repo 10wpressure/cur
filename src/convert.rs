@@ -41,11 +41,24 @@ pub struct Query<'a> {
     amount: f64,
     from: String,
     to: String,
+    implicit: bool,
 }
 
-pub fn parse<'a>(words: &[&'a str]) -> Result<Query<'a>, String> {
-    let &[raw, from, to] = words else {
-        return Err(USAGE.into());
+pub fn parse<'a>(words: &[&'a str], default_target: Option<&str>) -> Result<Query<'a>, String> {
+    let (raw, from, to, implicit) = match *words {
+        [raw, from, to] => (raw, from, to, false),
+        [raw, from] => {
+            let to = default_target.ok_or(USAGE)?;
+            if to.is_empty()
+                || to.len() > 64
+                || to.contains(char::is_whitespace)
+                || to.contains(char::is_control)
+            {
+                return Err("config.toml: default_target must be one symbol".into());
+            }
+            (raw, from, to, true)
+        }
+        _ => return Err(USAGE.into()),
     };
     let amount = raw
         .replace(',', ".")
@@ -64,6 +77,7 @@ pub fn parse<'a>(words: &[&'a str]) -> Result<Query<'a>, String> {
         amount,
         from: from.to_ascii_uppercase(),
         to: to.to_ascii_uppercase(),
+        implicit,
     })
 }
 
@@ -73,13 +87,21 @@ pub fn convert(
         amount,
         from,
         to,
+        implicit,
     }: Query<'_>,
     dir: &Path,
     now: u64,
     catalog: &Catalog,
     start: Instant,
 ) -> Result<Conversion, String> {
-    let (src, dst) = (catalog.resolve(&from)?, catalog.resolve(&to)?);
+    let src = catalog.resolve(&from)?;
+    let dst = catalog.resolve(&to).map_err(|err| {
+        if implicit {
+            format!("config.toml: default_target: {err}")
+        } else {
+            err
+        }
+    })?;
     if src == dst || amount == 0. {
         return Ok(Conversion {
             text: format!("{raw} {from} = {amount} {to}"),
@@ -191,7 +213,7 @@ mod tests {
         }
         let check = |s: &str| {
             convert(
-                parse(&s.split_whitespace().collect::<Vec<_>>())?,
+                parse(&s.split_whitespace().collect::<Vec<_>>(), None)?,
                 &dir,
                 101,
                 &catalog,

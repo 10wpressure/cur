@@ -34,6 +34,7 @@ pub fn cache_dir(home: &Path) -> PathBuf {
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    pub default_target: Option<String>,
     pub providers: Providers,
     pub coingecko: BTreeMap<String, String>,
     pub cache: Cache,

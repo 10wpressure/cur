@@ -10,6 +10,14 @@ The [installer](installation.md#release-archives) copies it only if missing.
 An existing file defines the entire set of aliases and overrides, even if
 empty. Start from the example to keep its mappings when changing other settings.
 
+## Default destination (master, after 0.2.0)
+
+Add `default_target = "RUB"` at the top of the file before the first
+table. Then `cur 0.2 gram` means `cur 0.2 gram rub`. An explicit destination
+always wins. Aliases and overrides work as usual. Copy the full example
+first to keep the bundled mappings. Leave the option unset to require a
+destination.
+
 ## Resolve a shared symbol
 
 ```sh

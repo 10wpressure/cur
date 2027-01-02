@@ -1,3 +1,6 @@
+# Optional destination for queries like cur 0.2 gram. Set before any table.
+# default_target = "RUB"
+
 # All durations are in seconds. A zero TTL refreshes on every request.
 [cache]
 crypto_ttl = 300

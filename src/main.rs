@@ -21,6 +21,7 @@ const HELP: &str = "Convert fiat currencies, metals and cryptocurrencies.
 
 Usage
   cur <amount> <from> <to>   Convert an amount using USD cross rates
+  cur <amount> <from>        Use default_target from config.toml
   cur search <symbol-or-id>  Find currencies and their provider IDs
   cur duplicates             List symbols shared by multiple assets
   cur update                 Refresh both catalogs
@@ -63,10 +64,10 @@ impl<T: Serialize> Response<'_, T> {
 
 fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, String> {
     let dir = config::cache_dir(home);
-    let open = |force| Catalog::open(&dir, now, force, Config::read(&config::config_file(home))?);
+    let config = Config::read(&config::config_file(home))?;
     match words {
         ["update"] => {
-            let catalog = open(true)?;
+            let catalog = Catalog::open(&dir, now, true, config)?;
             let symbols = catalog.entries.len();
             Response {
                 command: "update",
@@ -76,7 +77,7 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, Stri
             .render(json, |_| format!("Catalogs updated · {symbols} symbols"))
         }
         ["duplicates"] | ["search", _] => {
-            let catalog = open(false)?;
+            let catalog = Catalog::open(&dir, now, false, config)?;
             let search = words.get(1).map(|s| s.to_ascii_uppercase());
             Response {
                 command: words[0],
@@ -86,9 +87,9 @@ fn run(words: &[&str], json: bool, home: &Path, now: u64) -> Result<String, Stri
             .render(json, |listing| listing.text())
         }
         _ => {
-            let query = convert::parse(words)?;
+            let query = convert::parse(words, config.default_target.as_deref())?;
             let start = Instant::now();
-            let catalog = open(false)?;
+            let catalog = Catalog::open(&dir, now, false, config)?;
             Response {
                 command: "convert",
                 warnings: &catalog.warnings,

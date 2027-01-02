@@ -63,14 +63,18 @@ echo "$url" >> "$HOME/requests"
     }
 
     fn run(&self, query: &str, success: bool) -> String {
+        self.args(&[query], success)
+    }
+
+    fn args(&self, args: &[&str], success: bool) -> String {
         let output = Command::new(env!("CARGO_BIN_EXE_cur"))
             .env_clear()
             .env("HOME", &self.0)
             .env("PATH", &self.0)
-            .arg(query)
+            .args(args)
             .output()
             .unwrap();
-        assert_eq!(output.status.success(), success, "{query}: {output:?}");
+        assert_eq!(output.status.success(), success, "{args:?}: {output:?}");
         String::from_utf8(output.stdout).unwrap().trim().to_owned()
     }
 }
@@ -99,6 +103,33 @@ fn help_and_version_need_no_config_or_network() {
             format!("cur {}", env!("CARGO_PKG_VERSION"))
         );
     }
+}
+
+#[test]
+fn default_target_is_optional_and_respects_aliases_and_explicit_choices() {
+    let home = Home::new("default-target");
+    home.track_requests();
+    home.seed("currencies.json", FIAT);
+    home.seed("coins.json", COINS);
+    home.seed("rates/coin-btc-bitcoin.json", "100");
+    assert!(home.run("1 usd", false).contains("btc eur"));
+    home.config("default_target='xbt'\n[aliases]\nXBT='BTC'");
+    assert_eq!(home.run("0,2 usd", true), home.run("0,2 usd xbt", true));
+    let q: serde_json::Value =
+        serde_json::from_str(&home.args(&["--json", "1", "usd"], true)).unwrap();
+    assert_eq!(q["to"], "XBT");
+    assert_eq!(q["result"], 0.01);
+    assert!(home.run("search btc", true).contains("btc-bitcoin"));
+    for code in ["TON", "UNKNOWN", "bad target"] {
+        home.config(&format!("default_target='{code}'"));
+        let error = home.run("1 usd", false);
+        assert!(error.contains("default_target"));
+        if code == "TON" {
+            assert!(error.contains("GRAM"));
+        }
+        assert_eq!(home.run("1 btc usd", true), "1 BTC ≈ 100 USD");
+    }
+    assert!(!home.0.join("requests").exists());
 }
 
 #[test]
