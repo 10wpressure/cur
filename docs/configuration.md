@@ -10,6 +10,19 @@ The [installer](installation.md#release-archives) copies it only if missing.
 An existing file defines the entire set of aliases and overrides, even if
 empty. Start from the example to keep its mappings when changing other settings.
 
+## Local diagnostics (master, after 0.2.0)
+
+Run `cur doctor` or `cur --json doctor` to check which executable, configuration
+and cache this invocation uses. The report shows provider order, timeouts,
+TTLs in seconds, catalog ages and aggregate quote counts in `rates/` across
+all providers. It reads local files only. It cannot confirm API availability.
+
+Missing or stale data is normal and exits 0. Exit 1 indicates a configuration
+error, an invalid or unreadable catalog, or a cache read error such as a
+broken quote file. With invalid settings, freshness is unknown. Check the
+reported path and compare the file with [config.example.toml](../config.example.toml).
+Review local paths before sharing a report.
+
 ## Default destination (master, after 0.2.0)
 
 Add `default_target = "RUB"` at the top of the file before the first

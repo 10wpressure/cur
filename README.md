@@ -45,6 +45,7 @@ pass the query as one argument, e.g. `cur '0.5 btc eur'`.
 cur search sol    # Find symbols and provider IDs
 cur duplicates    # List symbols shared by multiple assets
 cur update        # Refresh both catalogs
+cur doctor        # Inspect settings and cache locally (master after 0.2.0)
 cur --help        # Show usage and examples
 cur --version     # Print the installed version
 ```

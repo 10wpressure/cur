@@ -48,7 +48,7 @@ pub fn supports(provider: Provider, code: &str) -> bool {
     }
 }
 
-fn file(provider: Provider) -> &'static str {
+pub fn file(provider: Provider) -> &'static str {
     match provider {
         Provider::Frankfurter => "rates/frankfurter.json",
         Provider::Cbr => "rates/cbr.json",
@@ -61,7 +61,7 @@ pub fn cached(provider: Provider, dir: &Path, now: u64) -> Snapshot {
     read_snapshot(provider, dir, now).unwrap_or_default()
 }
 
-fn read_snapshot(provider: Provider, dir: &Path, now: u64) -> io::Result<Snapshot> {
+pub fn read_snapshot(provider: Provider, dir: &Path, now: u64) -> io::Result<Snapshot> {
     let mut rates: Snapshot = read_cache(&dir.join(file(provider)))?.unwrap_or_default();
     rates.retain(|code, r| {
         supports(provider, code)

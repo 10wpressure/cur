@@ -23,6 +23,16 @@ pub(super) struct Entry {
 }
 
 impl Catalog {
+    pub fn cached_age(dir: &Path, coins: bool, now: u64) -> io::Result<Option<u64>> {
+        let path = dir.join(filename(coins));
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        read_catalog(&path, coins, now)?
+            .map(|(time, _)| Some(now - time))
+            .ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+
     pub fn open(dir: &Path, now: u64, mode: Mode, config: Config) -> Result<Self, String> {
         let force = mode == Mode::Refresh;
         let offline = mode == Mode::Offline;

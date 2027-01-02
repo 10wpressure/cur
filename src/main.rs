@@ -1,6 +1,7 @@
 mod catalog;
 mod config;
 mod convert;
+mod doctor;
 mod io;
 mod providers;
 mod rates;
@@ -25,6 +26,7 @@ Usage
   cur search <symbol-or-id>  Find currencies and their provider IDs
   cur duplicates             List symbols shared by multiple assets
   cur update                 Refresh both catalogs
+  cur doctor                 Inspect local settings and cache without network access
 
 Options
   --offline                  Use cached data only. Incompatible with update
@@ -81,7 +83,11 @@ fn run(
     let mode = if offline { Mode::Offline } else { Mode::Normal };
     let mut success = true;
     let dir = config::cache_dir(home);
-    let config = Config::read(&config::config_file(home))?;
+    let file = config::config_file(home);
+    if words == ["doctor"] {
+        return doctor::run(&file, &dir, now, json);
+    }
+    let config = Config::read(&file)?;
     let output = match words {
         ["update"] => {
             let catalog = Catalog::open(&dir, now, Mode::Refresh, config)?;

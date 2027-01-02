@@ -227,6 +227,80 @@ fn currency_suffixes_share_the_ticker_conversion_path() {
 }
 
 #[test]
+fn doctor_is_local_private_and_survives_a_broken_config() {
+    let home = Home::new("doctor");
+    home.track_requests();
+    fs::remove_dir(home.cache().join("rates")).unwrap();
+    fs::remove_dir(home.cache()).unwrap();
+    let report = |success| {
+        serde_json::from_str::<serde_json::Value>(&home.run("--json doctor", success)).unwrap()
+    };
+    let clean = report(true);
+    assert_eq!(clean["config_source"], "bundled");
+    assert_eq!(clean["catalogs"]["fiat"]["status"], "missing");
+    assert_eq!(clean["version"], env!("CARGO_PKG_VERSION"));
+    assert!(clean["binary"].as_str().unwrap().ends_with("/cur"));
+    assert!(!home.cache().exists());
+    fs::create_dir_all(home.cache().join("rates")).unwrap();
+    home.seed("coins.json", COINS);
+    home.seed("rates/coin-btc-bitcoin.json", "10");
+    home.config("[cache]\ncatalog_ttl=0\n[providers]\nfiat=['frankfurter']");
+    let q = report(true);
+    assert_eq!(q["catalogs"]["crypto"]["status"], "stale");
+    assert_eq!(q["quotes"]["fresh"], 1);
+    assert_eq!(q["providers"]["fiat"], serde_json::json!(["frankfurter"]));
+    let text = home.run("doctor", true);
+    assert!(text.contains("Crypto catalog stale") && text.contains("1 fresh"));
+    assert!(!text.contains("btc-bitcoin"));
+    let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs();
+    let today = chrono::DateTime::from_timestamp(now as i64, 0)
+        .unwrap()
+        .date_naive();
+    let snapshot = serde_json::json!({
+        "EUR":{"date":today, "downloaded":now, "usd_price":1.25},
+        "PLN":{"date":"2020-01-01", "downloaded":now, "usd_price":0.25}
+    });
+    fs::write(
+        home.cache().join("rates/frankfurter.json"),
+        snapshot.to_string(),
+    )
+    .unwrap();
+    let quotes = &report(true)["quotes"];
+    assert_eq!(quotes["fresh"], 2);
+    assert_eq!(quotes["stale"], 1);
+    let xdg = home.0.join("xdg");
+    fs::create_dir_all(xdg.join("cur")).unwrap();
+    let path = xdg.join("cur/config.toml");
+    fs::write(&path, "[network]\ntimeout=7").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_cur"))
+        .env_clear()
+        .env("HOME", &home.0)
+        .env("PATH", &home.0)
+        .env("XDG_CONFIG_HOME", &xdg)
+        .args(["doctor", "--json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let q: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(q["config_path"], path.to_str().unwrap());
+    assert_eq!(q["timeout_seconds"], 7);
+    home.config("secret = [\"PRIVATE-VALUE\"");
+    let broken = report(false);
+    assert!(!broken.to_string().contains("PRIVATE-VALUE"));
+    assert!(broken["providers"].is_null());
+    assert_eq!(broken["quotes"]["unknown"], 3);
+    let text = home.run("doctor", false);
+    assert!(text.contains("Check config.toml") && !text.contains("PRIVATE-VALUE"));
+    home.config("");
+    home.seed("currencies.json", "null");
+    assert_eq!(report(false)["catalogs"]["fiat"]["status"], "invalid");
+    fs::remove_file(home.cache().join("currencies.json")).unwrap();
+    fs::create_dir(home.cache().join("currencies.json")).unwrap();
+    assert_eq!(report(false)["catalogs"]["fiat"]["status"], "unreadable");
+    assert!(!home.0.join("requests").exists());
+}
+
+#[test]
 fn invalid_input_never_loads_catalogs() {
     let home = Home::new("invalid");
     home.track_requests();

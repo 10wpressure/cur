@@ -93,7 +93,7 @@ pub fn quotes<'a>(
     prices
 }
 
-fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
+pub fn read_price(file: &Path, now: u64) -> Option<(f64, u64)> {
     let (time, price) = read_cache::<(u64, f64)>(file).ok()??;
     Some((positive(price)?, now.checked_sub(time)?))
 }
@@ -105,6 +105,12 @@ struct CoinRate {
     usd_price: f64,
     #[serde(default)]
     observed_at: Option<u64>,
+}
+
+pub fn cached_coin(path: &Path, now: u64) -> io::Result<Option<(u64, bool)>> {
+    Ok(read_cache::<CoinRate>(path)?
+        .filter(|r| r.valid(now))
+        .map(|r| (now - r.downloaded, r.recent(now))))
 }
 
 impl CoinRate {

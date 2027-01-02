@@ -1,5 +1,5 @@
 use crate::providers::{Provider, coingecko, valid_id};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     env, fs, io,
@@ -43,7 +43,7 @@ pub struct Config {
     pub overrides: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Cache {
     pub crypto_ttl: u64,
@@ -73,7 +73,7 @@ impl Default for Network {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Providers {
     pub crypto: Vec<Provider>,
